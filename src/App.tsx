@@ -20,7 +20,6 @@ import {
   Package,
   History,
   RefreshCcw,
-  RefreshCw,
   LogOut,
   ChevronLeft,
   ChevronRight,
@@ -43,7 +42,6 @@ import AnimatedBackground from './components/AnimatedBackground';
 import { Confetti } from './components/Confetti';
 import { DeliveryConsole } from './components/DeliveryConsole';
 import { OrderLiveTracker } from './components/OrderLiveTracker';
-import { DriverSingleOrderConsole } from './components/DriverSingleOrderConsole';
 import { Product, Order } from './types';
 
 // --- Custom Icons ---
@@ -262,9 +260,9 @@ const OrderHistory = ({ clientPhone, clientName, setCurrentScreen, setCart, setV
   const getStatusLabel = (status: string) => {
     switch (status) {
       case 'pending': return 'Recebido';
-      case 'preparing': return 'Em Preparo';
-      case 'shipped': return 'Saiu para Entrega';
-      case 'completed': return 'Finalizado';
+      case 'preparing': return 'Preparando';
+      case 'shipped': return 'Em Trânsito';
+      case 'completed': return 'Concluído';
       case 'cancelled': return 'Cancelado';
       default: return status;
     }
@@ -390,10 +388,10 @@ const OrderHistory = ({ clientPhone, clientName, setCurrentScreen, setCart, setV
                 {order.status !== 'cancelled' && (
                   <div className="mb-8">
                     <div className="flex justify-between mb-2 px-1">
-                       <span className={`text-[9px] font-bold uppercase tracking-widest ${order.status === 'pending' || order.status === 'preparing' || order.status === 'shipped' || order.status === 'completed' ? 'text-amarena-green' : 'text-stone-300'}`}>Recebido</span>
-                       <span className={`text-[9px] font-bold uppercase tracking-widest ${order.status === 'preparing' || order.status === 'shipped' || order.status === 'completed' ? 'text-amarena-green' : 'text-stone-300'}`}>Em Preparo</span>
-                       <span className={`text-[9px] font-bold uppercase tracking-widest ${order.status === 'shipped' || order.status === 'completed' ? 'text-amarena-green' : 'text-stone-300'}`}>Saiu p/ Entrega</span>
-                       <span className={`text-[9px] font-bold uppercase tracking-widest ${order.status === 'completed' ? 'text-amarena-green' : 'text-stone-300'}`}>Finalizado</span>
+                       <span className={`text-[9px] font-bold uppercase tracking-widest ${order.status === 'pending' || order.status === 'preparing' || order.status === 'shipped' || order.status === 'completed' ? 'text-amarena-green' : 'text-stone-300'}`}>Pedido</span>
+                       <span className={`text-[9px] font-bold uppercase tracking-widest ${order.status === 'preparing' || order.status === 'shipped' || order.status === 'completed' ? 'text-amarena-green' : 'text-stone-300'}`}>Preparo</span>
+                       <span className={`text-[9px] font-bold uppercase tracking-widest ${order.status === 'shipped' || order.status === 'completed' ? 'text-amarena-green' : 'text-stone-300'}`}>Entrega</span>
+                       <span className={`text-[9px] font-bold uppercase tracking-widest ${order.status === 'completed' ? 'text-amarena-green' : 'text-stone-300'}`}>Fim</span>
                     </div>
                     <div className="h-1.5 w-full bg-stone-100 rounded-full overflow-hidden relative">
                        <motion.div 
@@ -496,75 +494,51 @@ const Button = ({ children, onClick, variant = 'primary', className = '', loadin
 const OrderTicket = ({ order }: { order: Order | null }) => {
   if (!order) return null;
   return (
-    <div className="print-only p-4 text-black font-mono w-[80mm] mx-auto bg-white mb-8">
-      {/* HEADER */}
-      <div className="text-center mb-3">
-        <h2 className="text-2xl font-black uppercase tracking-tighter">AMARENA SORVETES</h2>
-        <p className="text-[10px] font-bold uppercase mt-1">Passos - MG</p>
+    <div className="print-only p-8 text-black font-mono w-[80mm] mx-auto bg-white">
+      <div className="text-center border-b border-black pb-4 mb-4">
+        <h2 className="text-xl font-bold uppercase">Amarena Sorvetes</h2>
+        <p className="text-xs uppercase">Passos - MG</p>
+        <p className="text-xs mt-1">--------------------------------</p>
       </div>
-      
-      <p className="text-center font-bold mb-3">*** {order.clientInfo?.deliveryType === 'delivery' ? 'ENTREGA' : 'RETIRADA'} ***</p>
-
-      {/* SENHA/ORDER NUM */}
-      <div className="text-center border-y-2 border-black border-dashed py-3 mb-3">
-        <p className="text-xs font-bold uppercase mb-1">Senha do Pedido</p>
-        <p className="text-5xl font-black tracking-tighter">{order.id.slice(-4)}</p>
+      <div className="mb-4">
+        <p className="text-sm font-bold uppercase">Pedido: #{order.id.slice(-6)}</p>
+        <p className="text-xs uppercase">Data: {new Date(order.createdAt).toLocaleString('pt-BR')}</p>
+        {order.clientInfo && (
+          <div className="mt-2 pt-2 border-t border-black">
+             <p className="text-[10px] font-bold uppercase">{order.clientInfo.deliveryType === 'delivery' ? 'ENTREGA' : 'RETIRADA'}</p>
+             <p className="text-sm font-bold uppercase">{order.clientInfo.name}</p>
+             {order.clientInfo.deliveryType === 'delivery' && (
+               <p className="text-sm uppercase font-bold">{order.clientInfo.address}</p>
+             )}
+             <p className="text-xs uppercase">Tel: {order.clientInfo.phone}</p>
+          </div>
+        )}
+        <p className="text-xs mt-1">--------------------------------</p>
       </div>
-
-      <div className="text-[11px] mb-3 font-medium uppercase space-y-1">
-        <p>Data: {new Date(order.createdAt).toLocaleString('pt-BR')}</p>
-        <p>Ped: #{order.id.slice(-6)}</p>
-      </div>
-
-      <p className="text-center font-bold text-sm mb-2 border-b border-black pb-1">ITENS DO PEDIDO</p>
-      
-      <div className="mb-4 text-[12px] font-bold uppercase">
+      <div className="mb-4">
         {order.items.map((item, idx) => (
-          <div key={idx} className="mb-2">
-            <div className="flex justify-between items-start">
-              <span className="flex-1 pr-2">{item.quantity}  {item.name}</span>
-              <span>{(item.price * item.quantity).toFixed(2)}</span>
-            </div>
+          <div key={idx} className="flex justify-between text-xs items-start mb-1">
+            <span className="flex-1 uppercase">{item.quantity}x {item.name}</span>
+            <span>R$ {(item.price * item.quantity).toFixed(2)}</span>
           </div>
         ))}
       </div>
-
-      <div className="border-t border-black pt-2 text-[12px] uppercase">
+      <div className="border-t border-black pt-4">
         {order.deliveryFee && order.deliveryFee > 0 && (
-          <div className="flex justify-between mb-1 font-medium">
-            <span>TAXA ENTREGA</span>
-            <span>{order.deliveryFee.toFixed(2)}</span>
+          <div className="flex justify-between text-xs mb-2">
+            <span className="uppercase">Taxa de Entrega</span>
+            <span>R$ {order.deliveryFee.toFixed(2)}</span>
           </div>
         )}
-        <div className="flex justify-between font-black text-lg mt-2 pt-2 border-t border-black border-dashed">
-          <span>TOTAL R$</span>
-          <span>{order.total.toFixed(2)}</span>
+        <div className="flex justify-between font-bold text-sm">
+          <span className="uppercase">Total</span>
+          <span>R$ {order.total.toFixed(2)}</span>
         </div>
+        <p className="text-xs mt-1 uppercase">Pagamento: {order.paymentMethod}</p>
       </div>
-
-      <div className="mt-4 pt-2 border-t text-[11px] font-bold uppercase">
-        <p>PAGAMENTO: {order.paymentMethod}</p>
-      </div>
-
-      {order.clientInfo && (
-        <div className="mt-4 pt-4 border-t-2 border-black border-dashed">
-           <p className="text-center font-bold text-sm mb-2">DADOS DO CLIENTE</p>
-           <div className="text-[12px] uppercase font-bold space-y-1">
-             <p>NOME: {order.clientInfo.name}</p>
-             <p>TEL: {order.clientInfo.phone}</p>
-             {order.clientInfo.deliveryType === 'delivery' && (
-               <div>
-                  <p className="mt-2">ENDEREÇO:</p>
-                  <p className="font-black text-sm">{order.clientInfo.address}</p>
-               </div>
-             )}
-           </div>
-        </div>
-      )}
-
-      <div className="text-center mt-6 text-[10px] uppercase font-bold">
-        <p className="mb-1">Obrigado pela preferência!</p>
-        <p>Volte Sempre</p>
+      <div className="text-center mt-8 text-[10px] uppercase">
+        <p>Obrigado pela preferência!</p>
+        <p>Amarena Sorvetes</p>
       </div>
     </div>
   );
@@ -666,69 +640,6 @@ const LoyaltyCard = ({ completedOrders, clientName }: { completedOrders: number,
   );
 };
 
-const DailyClosingTicket = ({ orders, operatorName }: { orders: Order[], operatorName: string }) => {
-  const todayOrders = orders.filter(o => new Date(o.createdAt).toDateString() === new Date().toDateString() && o.status !== 'cancelled');
-  const total = todayOrders.reduce((acc, curr) => acc + curr.total, 0);
-  
-  const methods = {
-    'delivery_payment': { label: 'Dinh/Pag na Entrega', total: 0 },
-    'pix': { label: 'PIX/Transferência', total: 0 },
-    'card': { label: 'Cartão APP', total: 0 },
-    'others': { label: 'Outros/Mercado Pago', total: 0 }
-  };
-
-  todayOrders.forEach(o => {
-    const m = o.paymentMethod?.toLowerCase() || '';
-    if (m.includes('entrega') || m.includes('dinheiro') || m.includes('maquininha')) methods.delivery_payment.total += o.total;
-    else if (m.includes('pix')) methods.pix.total += o.total;
-    else if (m.includes('card') || m.includes('mercado') || m.includes('crédito') || m.includes('débito')) methods.card.total += o.total;
-    else methods.others.total += o.total;
-  });
-
-  return (
-    <div className="print-only p-4 text-black font-mono w-[80mm] mx-auto bg-white text-[12px] leading-tight mb-8">
-      {/* HEADER */}
-      <div className="text-center mb-4">
-        <h2 className="text-2xl font-black uppercase tracking-tighter">AMARENA SORVETES</h2>
-        <p className="font-bold border-y-2 border-black border-dashed py-2 my-2 uppercase text-sm">FECHAMENTO DE CAIXA</p>
-        <p className="uppercase text-[11px] font-bold">Data: {new Date().toLocaleDateString('pt-BR')}  Hora: {new Date().toLocaleTimeString('pt-BR')}</p>
-      </div>
-
-      <div className="mb-4 text-sm font-bold border-b border-black pb-2">
-        <p className="uppercase text-center">OPERADOR: {operatorName || 'Admin'}</p>
-      </div>
-
-      <div className="mb-4">
-        <p className="font-bold uppercase text-[12px] mb-2 text-center pb-1">RESUMO POR PAGAMENTO</p>
-        <div className="space-y-1">
-          {Object.values(methods).filter(m => m.total > 0).map(m => (
-            <div key={m.label} className="flex justify-between items-center text-[12px] uppercase">
-               <span>{m.label}</span>
-               <span className="font-bold">{m.total.toFixed(2)}</span>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <div className="border-t-2 border-black border-dashed pt-3 mb-4">
-        <div className="flex justify-between text-[13px] uppercase font-bold mt-1 mb-2">
-          <span>QTD PEDIDOS APROVADOS</span>
-          <span>{todayOrders.length}</span>
-        </div>
-        <div className="flex justify-between font-black text-xl mt-2 border-t border-black pb-2 pt-2">
-          <span>TOTAL BRUTO</span>
-          <span>R$ {total.toFixed(2)}</span>
-        </div>
-      </div>
-
-      <div className="text-center mt-8 text-[10px] uppercase font-bold">
-        <p className="mb-1">Amarena Premium Software</p>
-        <p>Documento Auxiliar de Venda</p>
-      </div>
-    </div>
-  );
-};
-
 // --- App ---
 
 type AppSettings = {
@@ -741,10 +652,63 @@ type AppSettings = {
   deliveryFee?: number;
   activePromotionTitle?: string;
   activePromotionBody?: string;
+  activePromotionImage?: string;
 };
 
 export default function App() {
-  const [currentScreen, setCurrentScreen] = useState<'home' | 'sorvete' | 'picole' | 'potes' | 'acai' | 'promos' | 'milkshake' | 'potePersonalizado' | 'whatsapp' | 'admin' | 'checkout' | 'success' | 'history'>('home');
+  const getInitialScreen = () => {
+    const path = window.location.pathname;
+    if (path === '/admin') return 'admin';
+    const hash = window.location.hash.replace('#', '');
+    const validScreens = ['home', 'sorvete', 'picole', 'potes', 'acai', 'promos', 'milkshake', 'potePersonalizado', 'whatsapp', 'admin', 'checkout', 'success', 'history'];
+    if (validScreens.includes(hash)) return hash as any;
+    return 'home';
+  };
+
+  const [currentScreen, _setCurrentScreen] = useState<'home' | 'sorvete' | 'picole' | 'potes' | 'acai' | 'promos' | 'milkshake' | 'potePersonalizado' | 'whatsapp' | 'admin' | 'checkout' | 'success' | 'history'>(getInitialScreen());
+
+  const setCurrentScreen = (screen: typeof currentScreen) => {
+    _setCurrentScreen(screen);
+    const hash = screen === 'home' ? '' : `#${screen}`;
+    const newUrl = screen === 'home' ? '/' : (hash || window.location.pathname);
+    if (window.location.hash !== hash || window.location.pathname !== newUrl) {
+      window.history.pushState({ screen }, '', newUrl);
+    }
+    // Also scroll to top on screen change
+    window.scrollTo(0, 0);
+  };
+
+  useEffect(() => {
+    // Set initial state so the very first back button works if we pushed things
+    window.history.replaceState({ screen: currentScreen }, '', window.location.hash || window.location.pathname);
+
+    const handlePopState = (event: PopStateEvent) => {
+      // If modal is open, just close it and don't change screen (unless state says otherwise)
+      setShowPromoModal(false);
+      
+      if (event.state && event.state.screen) {
+        _setCurrentScreen(event.state.screen);
+      } else {
+        const path = window.location.pathname;
+        const hash = window.location.hash.replace('#', '');
+        const validScreens = ['home', 'sorvete', 'picole', 'potes', 'acai', 'promos', 'milkshake', 'potePersonalizado', 'whatsapp', 'admin', 'checkout', 'success', 'history'];
+        
+        if (path === '/admin') {
+          _setCurrentScreen('admin');
+        } else if (validScreens.includes(hash)) {
+          _setCurrentScreen(hash as any);
+        } else {
+          _setCurrentScreen('home');
+        }
+      }
+    };
+    
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+    };
+  }, []);
+
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [settings, setSettings] = useState<AppSettings | null>(null);
@@ -752,26 +716,15 @@ export default function App() {
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [adminSection, setAdminSection] = useState<'dashboard' | 'products' | 'orders' | 'addons' | 'settings' | 'delivery' | 'daily-closing'>('dashboard');
   const [isAdminLoggedIn, setIsAdminLoggedIn] = useState(!!localStorage.getItem('amarena_admin_token'));
-  const [showFullClosingHistory, setShowFullClosingHistory] = useState(false);
-  const [analyticsStats, setAnalyticsStats] = useState<{
-    todayVisits: number;
-    totalVisits: number;
-    totalOrders: number;
-    totalClients: number;
-  } | null>(null);
   const [operatorName, setOperatorName] = useState('');
   const [ordersTab, setOrdersTab] = useState<'active' | 'completed' | 'archived'>('active');
   const [ordersSearchTerm, setOrdersSearchTerm] = useState('');
   const [closings, setClosings] = useState<any[]>([]);
-  const [publicTrackingOrderId, setPublicTrackingOrderId] = useState<string | null>(null);
-  const [driverOrderId, setDriverOrderId] = useState<string | null>(null);
-  const [lastSync, setLastSync] = useState<Date | null>(null);
-  const [isSyncing, setIsSyncing] = useState(false);
-  const [databaseConnected, setDatabaseConnected] = useState<boolean | null>(null);
   
   // Promotion State
   const [promoTitle, setPromoTitle] = useState('');
   const [promoBody, setPromoBody] = useState('');
+  const [showPromoModal, setShowPromoModal] = useState(false);
   
   // New States for UX
   const [searchQuery, setSearchQuery] = useState('');
@@ -813,8 +766,10 @@ export default function App() {
         try {
             const token = await getToken(messaging, { vapidKey: 'BDJUqJ7PkeBSMALd7QZaRd5Lmvi1gQoUMDW49KPRBV83rLBjVUm3t0Aj4fE-jl5b-4voLAGmUHSEuZiqCTNbGgk' });
             if (token) {
-                await axios.post('/api/push-token', { token });
+                const savedClientInfo = typeof window !== 'undefined' ? JSON.parse(localStorage.getItem('amarena_client_info') || '{}') : {};
+                await axios.post('/api/push-token', { token, phone: savedClientInfo.phone });
                 localStorage.setItem('push_registered', 'true');
+                localStorage.setItem('push_registered_phone', savedClientInfo.phone || '');
             }
         } catch (error) {
             console.warn('Handling push notifications registration (non-critical):', error);
@@ -851,12 +806,8 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (isAdminLoggedIn) {
-      fetchAnalytics();
-      const interval = setInterval(fetchAnalytics, 60000 * 5); // Refersh every 5 mins
-      return () => clearInterval(interval);
-    }
-  }, [isAdminLoggedIn]);
+    if (clientPhone) fetchUserOrders();
+  }, [clientPhone]);
 
   const [printOrder, setPrintOrder] = useState<Order | null>(null);
   const [viewingTicket, setViewingTicket] = useState<Order | null>(null);
@@ -880,9 +831,22 @@ export default function App() {
   const [apartment, setApartment] = useState(savedClientInfo.apartment || '');
   const [neighborhood, setNeighborhood] = useState(savedClientInfo.neighborhood || '');
 
-  const saveClientData = () => {
+  const saveClientData = async () => {
     const info = { name: clientName, phone: clientPhone, address, number: addressNumber, neighborhood, apartment };
     localStorage.setItem('amarena_client_info', JSON.stringify(info));
+    
+    // Attempt to update the push token association with the new phone
+    try {
+      if (clientPhone && localStorage.getItem('push_registered_phone') !== clientPhone) {
+        const token = await getToken(messaging, { vapidKey: 'BDJUqJ7PkeBSMALd7QZaRd5Lmvi1gQoUMDW49KPRBV83rLBjVUm3t0Aj4fE-jl5b-4voLAGmUHSEuZiqCTNbGgk' }).catch(() => null);
+        if (token) {
+          await axios.post('/api/push-token', { token, phone: clientPhone });
+          localStorage.setItem('push_registered_phone', clientPhone);
+        }
+      }
+    } catch (e) {
+      console.warn("Failed to update push token with phone:", e);
+    }
   };
 
   const showToast = (message: string) => {
@@ -963,6 +927,42 @@ export default function App() {
     });
   };
 
+  const resizePromoImage = (file: File): Promise<string> => {
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.readAsDataURL(file);
+      reader.onload = (event) => {
+        const img = new Image();
+        img.src = event.target?.result as string;
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          const MAX_WIDTH = 1200;
+          const MAX_HEIGHT = 1200;
+          let width = img.width;
+          let height = img.height;
+
+          if (width > height) {
+            if (width > MAX_WIDTH) {
+              height *= MAX_WIDTH / width;
+              width = MAX_WIDTH;
+            }
+          } else {
+            if (height > MAX_HEIGHT) {
+              width *= MAX_HEIGHT / height;
+              height = MAX_HEIGHT;
+            }
+          }
+
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx?.drawImage(img, 0, 0, width, height);
+          resolve(canvas.toDataURL('image/jpeg', 0.8));
+        };
+      };
+    });
+  };
+
   const handleImageUpload = async (file: File) => {
     try {
       const resized = await resizeImage(file);
@@ -971,87 +971,6 @@ export default function App() {
       console.error("Erro no processamento da imagem", err);
     }
   };
-
-  useEffect(() => {
-    const handlePopState = (event: PopStateEvent) => {
-      if (event.state) {
-        if (event.state.screen) {
-          setCurrentScreen(event.state.screen);
-        }
-        
-        // Sincronizar sub-estados se existirem no histórico
-        if ('selectedSize' in event.state) setSelectedSize(event.state.selectedSize);
-        if ('selectedTubSize' in event.state) setSelectedTubSize(event.state.selectedTubSize);
-        if ('selectedMilkshakeSize' in event.state) setSelectedMilkshakeSize(event.state.selectedMilkshakeSize);
-      } else {
-        setCurrentScreen('home');
-        setSelectedSize(null);
-        setSelectedTubSize(null);
-        setSelectedMilkshakeSize(null);
-      }
-    };
-
-    window.addEventListener('popstate', handlePopState);
-    
-    // Initial state
-    if (!window.history.state) {
-      window.history.replaceState({ 
-        screen: currentScreen,
-        selectedSize: null,
-        selectedTubSize: null,
-        selectedMilkshakeSize: null
-      }, '');
-    }
-
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
-
-  useEffect(() => {
-    const currentState = window.history.state;
-    const hasChanged = !currentState || 
-                     currentState.screen !== currentScreen || 
-                     currentState.selectedSize !== selectedSize ||
-                     currentState.selectedTubSize !== selectedTubSize ||
-                     currentState.selectedMilkshakeSize !== selectedMilkshakeSize;
-
-    if (hasChanged) {
-      // Evitar empilhar admin desnecessário
-      if (currentScreen !== 'admin' || isAdminLoggedIn) {
-        window.history.pushState({ 
-          screen: currentScreen,
-          selectedSize,
-          selectedTubSize,
-          selectedMilkshakeSize
-        }, '');
-      }
-    }
-  }, [currentScreen, selectedSize, selectedTubSize, selectedMilkshakeSize, isAdminLoggedIn]);
-
-  useEffect(() => {
-    const handleHash = () => {
-      const hash = window.location.hash;
-      if (hash === '#admin') {
-        setCurrentScreen('admin');
-      } else if (hash.startsWith('#track/')) {
-        const orderId = hash.split('/')[1];
-        if (orderId) {
-          setPublicTrackingOrderId(orderId);
-          setCurrentScreen('home'); // Just in case, though public tracker will override
-        }
-      } else if (hash.startsWith('#driver/')) {
-        const orderId = hash.split('/')[1];
-        if (orderId) {
-          setDriverOrderId(orderId);
-          setCurrentScreen('home'); // Override
-        }
-      }
-    };
-
-    handleHash();
-    window.addEventListener('hashchange', handleHash);
-    trackVisit(); // Track visitor when app starts
-    return () => window.removeEventListener('hashchange', handleHash);
-  }, []);
 
   const fetchProducts = async () => {
     try {
@@ -1064,24 +983,13 @@ export default function App() {
   };
 
   const fetchOrders = async () => {
-    setIsSyncing(true);
     try {
       const res = await axios.get('/api/admin/orders', {
         headers: { Authorization: `Bearer ${localStorage.getItem('amarena_admin_token')}` }
       });
       setOrders(res.data);
-      setLastSync(new Date());
-      setDatabaseConnected(true);
     } catch (err) {
       console.error("Error fetching orders:", err);
-      setDatabaseConnected(false);
-      if (axios.isAxiosError(err) && err.response?.status === 401) {
-        handleLogout();
-        setToast({ message: "Sessão expirada. Faça login novamente.", visible: true });
-        setTimeout(() => setToast({ message: '', visible: false }), 4000);
-      }
-    } finally {
-      setIsSyncing(false);
     }
   };
 
@@ -1091,32 +999,6 @@ export default function App() {
       setSettings(res.data);
     } catch (err) {
       console.error("Error fetching settings:", err);
-    }
-  };
-
-  const fetchAnalytics = async () => {
-    if (!isAdminLoggedIn) return;
-    try {
-      const res = await axios.get('/api/analytics/stats', {
-        headers: { Authorization: `Bearer ${localStorage.getItem('amarena_admin_token')}` }
-      });
-      setAnalyticsStats(res.data);
-    } catch (err) {
-      console.error("Error fetching analytics:", err);
-    }
-  };
-
-  const trackVisit = async () => {
-    try {
-      // Check if session visit tracked today
-      const lastVisit = localStorage.getItem('amarena_last_visit');
-      const today = new Date().toISOString().split('T')[0];
-      if (lastVisit !== today) {
-        await axios.post('/api/analytics/visit');
-        localStorage.setItem('amarena_last_visit', today);
-      }
-    } catch (err) {
-      console.warn("Analytics visit tracking failed", err);
     }
   };
 
@@ -1597,12 +1479,46 @@ export default function App() {
             )}
 
               <div className="grid grid-cols-1 gap-5">
-                {settings?.activePromotionTitle && (
-                  <div className="bg-amarena-orange text-white p-6 rounded-[32px] shadow-lg mb-4">
-                    <h3 className="font-bold text-lg mb-1">{settings.activePromotionTitle}</h3>
-                    <p className="text-sm opacity-90">{settings.activePromotionBody}</p>
+                {settings?.activePromotionTitle && currentScreen === 'promos' && (
+                  <div 
+                    role="button"
+                    tabIndex={0}
+                    className="w-full text-left bg-amarena-orange text-white overflow-hidden rounded-[32px] shadow-lg mb-4 cursor-pointer transition-transform hover:scale-[1.02] active:scale-95 outline-none"
+                    onClick={() => {
+                      if (settings.activePromotionImage) {
+                        setShowPromoModal(true);
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        if (settings.activePromotionImage) {
+                          setShowPromoModal(true);
+                        }
+                      }
+                    }}
+                  >
+                    {settings.activePromotionImage ? (
+                      <div className="w-full aspect-square relative bg-stone-200">
+                         <img 
+                            src={settings.activePromotionImage} 
+                            alt={settings.activePromotionTitle}
+                            className="w-full h-full object-cover"
+                         />
+                         <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent pointer-events-none" />
+                         <div className="absolute bottom-0 left-0 p-6 w-full pointer-events-none">
+                           <h3 className="font-bold text-2xl mb-1 text-white">{settings.activePromotionTitle}</h3>
+                           <p className="text-sm text-stone-200">{settings.activePromotionBody}</p>
+                         </div>
+                      </div>
+                    ) : (
+                      <div className="p-6">
+                        <h3 className="font-bold text-xl mb-1">{settings.activePromotionTitle}</h3>
+                        <p className="text-sm opacity-90">{settings.activePromotionBody}</p>
+                      </div>
+                    )}
                   </div>
                 )}
+
                 {currentScreen === 'picole' && (
                   <div className="flex bg-stone-100/80 backdrop-blur-sm p-1 rounded-2xl mb-6 overflow-x-auto no-scrollbar border border-stone-200/50 shadow-inner">
                     {picoleSubcategories.map(sub => (
@@ -1676,35 +1592,6 @@ export default function App() {
                     ))}
                   </motion.div>
             </div>
-
-            <AnimatePresence>
-              {cart.length > 0 && (
-                <motion.div 
-                  initial={{ y: 100, opacity: 0 }}
-                  animate={{ y: 0, opacity: 1 }}
-                  exit={{ y: 100, opacity: 0 }}
-                  className="fixed bottom-6 left-0 right-0 px-6 z-50 pointer-events-none max-w-lg mx-auto"
-                >
-                  <motion.button 
-                    whileHover={{ scale: 1.02 }}
-                    whileTap={{ scale: 0.98 }}
-                    onClick={() => setCurrentScreen('checkout')}
-                    className="w-full bg-amarena-red text-white py-4 rounded-2xl shadow-2xl flex items-center justify-between px-6 font-bold pointer-events-auto border-2 border-white/20"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="bg-white text-amarena-red w-8 h-8 rounded-full flex items-center justify-center text-xs">
-                        {cart.length}
-                      </div>
-                      <span className="text-sm">Ver Carrinho</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                       <span className="font-black text-lg">R$ {cart.reduce((acc, item) => acc + (item.price * item.quantity), 0).toFixed(2)}</span>
-                       <ChevronRight size={20} />
-                    </div>
-                  </motion.button>
-                </motion.div>
-              )}
-            </AnimatePresence>
           </div>
         );
 
@@ -1722,31 +1609,9 @@ export default function App() {
                 >
                   <ChevronLeft size={24} />
                 </button>
-                <h2 className="text-xl font-bold tracking-tight text-center flex-1 pr-0">
+                <h2 className="text-xl font-bold tracking-tight text-center flex-1 pr-10">
                   {milkshakeCategory === 'milkshake' ? 'Milkshake' : 'Sundae'}
                 </h2>
-                <div className="relative">
-                  <motion.button 
-                    whileTap={{ scale: 0.9 }}
-                    onClick={() => setCurrentScreen('checkout')}
-                    className="bg-white/20 p-2 rounded-xl text-white shadow-sm active:scale-95 transition-all outline-none"
-                  >
-                    <ShoppingCart size={24} />
-                    <AnimatePresence>
-                      {cart.length > 0 && (
-                        <motion.span 
-                          initial={{ scale: 0, opacity: 0 }}
-                          animate={{ scale: 1, opacity: 1 }}
-                          exit={{ scale: 0, opacity: 0 }}
-                          key={cart.length}
-                          className="absolute -top-1 -right-1 bg-amarena-red text-white text-[10px] font-bold w-5 h-5 flex items-center justify-center rounded-full border-2 border-amarena-purple shadow-sm"
-                        >
-                          {cart.length}
-                        </motion.span>
-                      )}
-                    </AnimatePresence>
-                  </motion.button>
-                </div>
               </div>
               
               {settings?.isStoreOpen === false && (
@@ -1874,35 +1739,6 @@ export default function App() {
                 );
               })()}
             </div>
-
-            <AnimatePresence>
-              {cart.length > 0 && (
-                <motion.div 
-                  initial={{ y: 100, opacity: 0 }}
-                  animate={{ y: 0, opacity: 1 }}
-                  exit={{ y: 100, opacity: 0 }}
-                  className="fixed bottom-6 left-0 right-0 px-6 z-50 pointer-events-none max-w-lg mx-auto"
-                >
-                  <motion.button 
-                    whileHover={{ scale: 1.02 }}
-                    whileTap={{ scale: 0.98 }}
-                    onClick={() => setCurrentScreen('checkout')}
-                    className="w-full bg-amarena-red text-white py-4 rounded-2xl shadow-2xl flex items-center justify-between px-6 font-bold pointer-events-auto border-2 border-white/20"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="bg-white text-amarena-red w-8 h-8 rounded-full flex items-center justify-center text-xs">
-                        {cart.length}
-                      </div>
-                      <span className="text-sm">Ver Carrinho</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                       <span className="font-black text-lg">R$ {cart.reduce((acc, item) => acc + (item.price * item.quantity), 0).toFixed(2)}</span>
-                       <ChevronRight size={20} />
-                    </div>
-                  </motion.button>
-                </motion.div>
-              )}
-            </AnimatePresence>
           </div>
         );
       }
@@ -1910,38 +1746,14 @@ export default function App() {
       case 'potePersonalizado': {
         return (
           <div className="animate-in fade-in duration-500 no-print flex flex-col min-h-screen bg-white">
-            <div className="bg-amarena-orange p-6 text-white flex items-center justify-between gap-4 sticky top-0 z-50">
-              <div className="flex items-center gap-4">
-                <button 
-                  onClick={() => { setCurrentScreen('home'); setSelectedTubSize(null); setTubFlavors(['', '', '']); }}
-                  className="hover:bg-white/20 p-2 rounded-xl"
-                >
-                  <ChevronLeft size={24} />
-                </button>
-                <h2 className="text-xl font-bold tracking-tight">Monte seu Pote</h2>
-              </div>
-              <div className="relative">
-                <motion.button 
-                  whileTap={{ scale: 0.9 }}
-                  onClick={() => setCurrentScreen('checkout')}
-                  className="bg-white/20 p-2 rounded-xl text-white shadow-sm active:scale-95 transition-all outline-none"
-                >
-                  <ShoppingCart size={24} />
-                  <AnimatePresence>
-                    {cart.length > 0 && (
-                      <motion.span 
-                        initial={{ scale: 0, opacity: 0 }}
-                        animate={{ scale: 1, opacity: 1 }}
-                        exit={{ scale: 0, opacity: 0 }}
-                        key={cart.length}
-                        className="absolute -top-1 -right-1 bg-amarena-red text-white text-[10px] font-bold w-5 h-5 flex items-center justify-center rounded-full border-2 border-amarena-orange shadow-sm"
-                      >
-                        {cart.length}
-                      </motion.span>
-                    )}
-                  </AnimatePresence>
-                </motion.button>
-              </div>
+            <div className="bg-amarena-orange p-6 text-white flex items-center gap-4 sticky top-0 z-50">
+              <button 
+                onClick={() => { setCurrentScreen('home'); setSelectedTubSize(null); setTubFlavors(['', '', '']); }}
+                className="hover:bg-white/20 p-2 rounded-xl"
+              >
+                <ChevronLeft size={24} />
+              </button>
+              <h2 className="text-xl font-bold tracking-tight">Monte seu Pote</h2>
             </div>
             
             <div className="flex-1 p-6 space-y-8 pb-20">
@@ -2023,35 +1835,6 @@ export default function App() {
                 );
               })()}
             </div>
-
-            <AnimatePresence>
-              {cart.length > 0 && (
-                <motion.div 
-                  initial={{ y: 100, opacity: 0 }}
-                  animate={{ y: 0, opacity: 1 }}
-                  exit={{ y: 100, opacity: 0 }}
-                  className="fixed bottom-6 left-0 right-0 px-6 z-50 pointer-events-none max-w-lg mx-auto"
-                >
-                  <motion.button 
-                    whileHover={{ scale: 1.02 }}
-                    whileTap={{ scale: 0.98 }}
-                    onClick={() => setCurrentScreen('checkout')}
-                    className="w-full bg-amarena-red text-white py-4 rounded-2xl shadow-2xl flex items-center justify-between px-6 font-bold pointer-events-auto border-2 border-white/20"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="bg-white text-amarena-red w-8 h-8 rounded-full flex items-center justify-center text-xs">
-                        {cart.length}
-                      </div>
-                      <span className="text-sm">Ver Carrinho</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                       <span className="font-black text-lg">R$ {cart.reduce((acc, item) => acc + (item.price * item.quantity), 0).toFixed(2)}</span>
-                       <ChevronRight size={20} />
-                    </div>
-                  </motion.button>
-                </motion.div>
-              )}
-            </AnimatePresence>
           </div>
         );
       }
@@ -2059,38 +1842,14 @@ export default function App() {
       case 'acai':
         return (
           <div className="animate-in fade-in duration-500 no-print flex flex-col min-h-screen bg-white">
-            <div className="bg-amarena-purple p-6 text-white flex items-center justify-between gap-4 sticky top-0 z-50">
-              <div className="flex items-center gap-4">
-                <button 
-                  onClick={() => { setCurrentScreen('home'); setSelectedSize(null); }}
-                  className="hover:bg-white/20 p-2 rounded-xl"
-                >
-                  <ChevronLeft size={24} />
-                </button>
-                <h2 className="text-xl font-bold tracking-tight">Açaí</h2>
-              </div>
-              <div className="relative">
-                <motion.button 
-                  whileTap={{ scale: 0.9 }}
-                  onClick={() => setCurrentScreen('checkout')}
-                  className="bg-white/20 p-2 rounded-xl text-white shadow-sm active:scale-95 transition-all outline-none"
-                >
-                  <ShoppingCart size={24} />
-                  <AnimatePresence>
-                    {cart.length > 0 && (
-                      <motion.span 
-                        initial={{ scale: 0, opacity: 0 }}
-                        animate={{ scale: 1, opacity: 1 }}
-                        exit={{ scale: 0, opacity: 0 }}
-                        key={cart.length}
-                        className="absolute -top-1 -right-1 bg-amarena-red text-white text-[10px] font-bold w-5 h-5 flex items-center justify-center rounded-full border-2 border-amarena-purple shadow-sm"
-                      >
-                        {cart.length}
-                      </motion.span>
-                    )}
-                  </AnimatePresence>
-                </motion.button>
-              </div>
+            <div className="bg-amarena-purple p-6 text-white flex items-center gap-4 sticky top-0 z-50">
+              <button 
+                onClick={() => { setCurrentScreen('home'); setSelectedSize(null); }}
+                className="hover:bg-white/20 p-2 rounded-xl"
+              >
+                <ChevronLeft size={24} />
+              </button>
+              <h2 className="text-xl font-bold tracking-tight">Açaí</h2>
             </div>
             
             {settings?.isStoreOpen === false && (
@@ -2290,35 +2049,6 @@ export default function App() {
                  })()}
               </div>
             )}
-            <AnimatePresence>
-              {cart.length > 0 && (
-                <motion.div 
-                  initial={{ y: 100, opacity: 0 }}
-                  animate={{ y: 0, opacity: 1 }}
-                  exit={{ y: 100, opacity: 0 }}
-                  className="fixed bottom-6 left-0 right-0 px-6 z-50 pointer-events-none max-w-lg mx-auto"
-                >
-                  <motion.button 
-                    whileHover={{ scale: 1.02 }}
-                    whileTap={{ scale: 0.98 }}
-                    onClick={() => setCurrentScreen('checkout')}
-                    className="w-full bg-amarena-red text-white py-4 rounded-2xl shadow-2xl flex items-center justify-between px-6 font-bold pointer-events-auto border-2 border-white/20"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="bg-white text-amarena-red w-8 h-8 rounded-full flex items-center justify-center text-xs"
-                      >
-                        {cart.length}
-                      </div>
-                      <span className="text-sm">Ver Carrinho</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                       <span className="font-black text-lg">R$ {cart.reduce((acc, item) => acc + (item.price * item.quantity), 0).toFixed(2)}</span>
-                       <ChevronRight size={20} />
-                    </div>
-                  </motion.button>
-                </motion.div>
-              )}
-            </AnimatePresence>
           </div>
         );
 
@@ -2459,31 +2189,9 @@ export default function App() {
                 {adminSection === 'dashboard' && (
                   <div className="animate-in fade-in slide-in-from-top-4 duration-500">
                     <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-8">
-                       <div className="flex flex-col">
-                          <h2 className="text-3xl font-display font-bold text-stone-800 uppercase tracking-tight">Painel de Controle</h2>
-                          {lastSync && (
-                            <p className="text-[10px] font-black uppercase tracking-widest mt-1 flex items-center gap-2">
-                               <span className={databaseConnected === false ? 'text-red-500' : 'text-stone-400'}>
-                                  {databaseConnected === false ? 'Erro de Conexão' : 'Sincronizado'}: {lastSync.toLocaleTimeString('pt-BR')}
-                               </span>
-                               {isSyncing && <RefreshCw size={10} className="animate-spin text-amarena-purple" />}
-                            </p>
-                          )}
-                       </div>
-                       <div className="flex items-center gap-3">
-                          <button 
-                            onClick={() => {
-                              fetchOrders();
-                              fetchClosings();
-                              fetchProducts();
-                            }}
-                            className={`p-3 bg-white border border-stone-100 rounded-2xl text-stone-400 hover:text-amarena-purple transition-all ${isSyncing ? 'animate-spin' : ''}`}
-                            title="Atualizar Dados"
-                          >
-                            <RefreshCw size={20} />
-                          </button>
-                          <button 
-                            onClick={async () => {
+                       <h2 className="text-3xl font-display font-bold text-stone-800 uppercase tracking-tight">Painel de Controle</h2>
+                       <button 
+                         onClick={async () => {
                            const nextStatus = !(settings?.isStoreOpen ?? true);
                            const newSettings = { ...settings, isStoreOpen: nextStatus };
                            setSettings(newSettings);
@@ -2506,28 +2214,7 @@ export default function App() {
                          { (settings?.isStoreOpen ?? true) ? 'LOJA ABERTA' : 'LOJA FECHADA' }
                        </button>
                     </div>
-                  </div>
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                      {analyticsStats && (
-                        <div className="md:col-span-3 grid grid-cols-2 lg:grid-cols-4 gap-4 mb-2">
-                           <div className="bg-stone-50 border border-stone-100 p-4 rounded-2xl">
-                              <p className="text-[10px] font-black text-stone-400 uppercase tracking-widest mb-1">Visitas Hoje</p>
-                              <p className="text-2xl font-brand text-stone-800">{analyticsStats.todayVisits}</p>
-                           </div>
-                           <div className="bg-stone-50 border border-stone-100 p-4 rounded-2xl">
-                              <p className="text-[10px] font-black text-stone-400 uppercase tracking-widest mb-1">Total de Visitas</p>
-                              <p className="text-2xl font-brand text-stone-800">{analyticsStats.totalVisits}</p>
-                           </div>
-                           <div className="bg-stone-50 border border-stone-100 p-4 rounded-2xl">
-                              <p className="text-[10px] font-black text-stone-400 uppercase tracking-widest mb-1">Total Pedidos</p>
-                              <p className="text-2xl font-brand text-stone-800">{analyticsStats.totalOrders}</p>
-                           </div>
-                           <div className="bg-stone-50 border border-stone-100 p-4 rounded-2xl">
-                              <p className="text-[10px] font-black text-stone-400 uppercase tracking-widest mb-1">Total Clientes</p>
-                              <p className="text-2xl font-brand text-stone-800">{analyticsStats.totalClients}</p>
-                           </div>
-                        </div>
-                      )}
                       <button 
                         onClick={() => setAdminSection('orders')}
                         className="bg-white p-8 rounded-[32px] shadow-sm border border-stone-100 flex flex-col items-center text-center hover:shadow-lg hover:border-amarena-red/10 transition-all group"
@@ -2544,78 +2231,25 @@ export default function App() {
                       </button>
                       <div className="bg-white p-8 rounded-[32px] shadow-sm border border-stone-100 flex flex-col items-center text-center">
                         <p className="text-sm font-bold text-stone-400 uppercase tracking-widest mb-1">Total Hoje</p>
-                        <p className="text-5xl font-display font-bold text-amarena-purple">R$ {orders.filter(o => new Date(o.createdAt).toDateString() === new Date().toDateString() && o.status !== 'cancelled').reduce((acc, curr) => acc + curr.total, 0).toFixed(0)}</p>
+                        <p className="text-5xl font-display font-bold text-amarena-purple">R$ {orders.filter(o => new Date(o.createdAt).getDate() === new Date().getDate()).reduce((acc, curr) => acc + curr.total, 0).toFixed(0)}</p>
                       </div>
-                    </div>
-
-                    {/* Recent Orders List */}
-                    <div className="mt-12">
-                       <div className="flex justify-between items-center mb-6">
-                          <h3 className="text-xl font-bold text-stone-800 uppercase tracking-tight">Atividade Recente</h3>
-                          <button 
-                            onClick={() => setAdminSection('orders')}
-                            className="text-xs font-black text-amarena-purple uppercase tracking-widest hover:underline"
-                          >
-                            Ver todos os pedidos
-                          </button>
-                       </div>
-                       <div className="space-y-4">
-                          {orders.slice(0, 5).map(order => (
-                             <div key={order.id} className="bg-white p-6 rounded-[28px] border border-stone-100 flex flex-col md:flex-row justify-between items-center gap-4 hover:shadow-md transition-all">
-                                <div className="flex items-center gap-4">
-                                   <div className={`w-12 h-12 rounded-2xl flex items-center justify-center ${
-                                      order.status === 'pending' ? 'bg-amber-100 text-amber-600' : 
-                                      order.status === 'confirmed' ? 'bg-blue-100 text-blue-600' : 
-                                      order.status === 'completed' ? 'bg-green-100 text-green-600' : 
-                                      'bg-stone-100 text-stone-400'
-                                   }`}>
-                                      <History size={20} />
-                                   </div>
-                                   <div>
-                                      <p className="text-xs font-black text-stone-300 uppercase tracking-widest">#{order.id?.slice(-6) || '---'}</p>
-                                      <p className="font-bold text-stone-800 capitalize">{order.clientInfo?.name || 'Cliente'}</p>
-                                   </div>
-                                </div>
-                                <div className="flex items-center gap-6">
-                                   <div className="text-right">
-                                      <p className="text-[10px] font-bold text-stone-400 uppercase tracking-widest">Total</p>
-                                      <p className="font-bold text-stone-800">R$ {order.total.toFixed(2)}</p>
-                                   </div>
-                                   <div className={`px-4 py-2 rounded-full text-[10px] font-black uppercase tracking-widest ${
-                                      order.status === 'pending' ? 'bg-amber-100 text-amber-600' :
-                                      order.status === 'confirmed' ? 'bg-blue-100 text-blue-600' :
-                                      order.status === 'completed' ? 'bg-green-100 text-green-600' :
-                                      'bg-stone-100 text-stone-400'
-                                   }`}>
-                                      {order.status}
-                                   </div>
-                                </div>
-                             </div>
-                          ))}
-                          {orders.length === 0 && (
-                            <div className="text-center p-12 bg-stone-50 rounded-[32px] border-2 border-dashed border-stone-200">
-                               <p className="text-stone-400 font-bold">Nenhum pedido encontrado no banco de dados.</p>
-                               <button 
-                                 onClick={() => fetchOrders()}
-                                 className="mt-4 text-xs font-black text-amarena-purple uppercase tracking-widest underline"
-                               >
-                                  Tentar Sincronizar Agora
-                               </button>
-                            </div>
-                          )}
-                       </div>
                     </div>
                   </div>
                 )}
 
                 {adminSection === 'daily-closing' && (
                   <div className="animate-in fade-in slide-in-from-right-4 duration-500">
+                    <div className="hidden print:block mb-10 text-center border-b pb-8">
+                       <h1 className="font-brand text-4xl text-amarena-red mb-2 italic">Amarena Sorvetes</h1>
+                       <h2 className="text-xl font-bold uppercase tracking-widest text-stone-800">Relatório de Fechamento de Caixa</h2>
+                       <p className="text-stone-500 mt-2">Data: {new Date().toLocaleDateString('pt-BR')} | Hora: {new Date().toLocaleTimeString('pt-BR')}</p>
+                    </div>
+
                     <div className="flex justify-between items-center mb-8 no-print">
                        <h2 className="text-3xl font-display font-bold text-stone-800 uppercase tracking-tight">Fechamento de Caixa</h2>
                        <button 
                          onClick={() => {
-                           if (!operatorName) return alert("Por favor, informe seu nome para o fechamento.");
-                           setToast({ message: 'Preparando impressão 80mm...', visible: true });
+                           setToast({ message: 'Preparando impressão...', visible: true });
                            setTimeout(() => {
                              window.print();
                              setToast({ message: '', visible: false });
@@ -2623,11 +2257,11 @@ export default function App() {
                          }}
                          className="flex items-center gap-2 px-6 py-3 bg-stone-800 text-white rounded-2xl font-bold text-sm shadow-xl shadow-stone-200 active:scale-95 transition-all"
                        >
-                         <Printer size={18} /> Imprimir Cupom 80mm
+                         <Printer size={18} /> Imprimir Relatório
                        </button>
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8 no-print">
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
                        <div className="bg-white p-6 rounded-3xl border border-stone-100 shadow-sm">
                           <p className="text-[10px] font-black text-stone-400 uppercase tracking-widest mb-1">Total em Vendas</p>
                           <p className="text-3xl font-brand text-amarena-purple">
@@ -2746,46 +2380,10 @@ export default function App() {
                     {/* History */}
                     {closings.length > 0 && (
                       <div className="mt-12 no-print">
-                         <div className="flex justify-between items-center mb-6">
-                            <h3 className="text-xl font-bold text-stone-800 uppercase tracking-tight">
-                               {showFullClosingHistory ? 'Histórico Completo' : 'Fechamento de Hoje'}
-                            </h3>
-                            <button 
-                              onClick={() => setShowFullClosingHistory(!showFullClosingHistory)}
-                              className="text-xs font-black text-amarena-purple uppercase tracking-widest px-4 py-2 bg-amarena-purple/5 rounded-xl hover:bg-amarena-purple/10 transition-all flex items-center gap-2"
-                            >
-                               {showFullClosingHistory ? 'Ver Apenas Hoje' : 'Ver Todos'}
-                               <History size={14} />
-                            </button>
-                         </div>
+                         <h3 className="text-xl font-bold text-stone-800 mb-6 uppercase tracking-tight">Últimos Fechamentos</h3>
                          <div className="space-y-4">
-                            {(() => {
-                               const filtered = closings.filter((c: any) => {
-                                 if (showFullClosingHistory) return true;
-                                 return new Date(c.date).toDateString() === new Date().toDateString();
-                               });
-                               
-                               if (filtered.length === 0) {
-                                 return (
-                                   <div className="bg-stone-50 border border-dashed border-stone-200 p-8 rounded-[28px] text-center">
-                                      <History className="mx-auto text-stone-300 mb-2" size={32} />
-                                      <p className="text-stone-400 font-bold text-sm uppercase tracking-widest">
-                                        {showFullClosingHistory ? 'Nenhum fechamento registrado' : 'Nenhum fechamento hoje'}
-                                      </p>
-                                      {!showFullClosingHistory && (
-                                        <button 
-                                          onClick={() => setShowFullClosingHistory(true)}
-                                          className="mt-4 text-[10px] font-black text-amarena-purple uppercase tracking-widest underline decoration-amarena-purple/30 underline-offset-4"
-                                        >
-                                          Ver Histórico Completo
-                                        </button>
-                                      )}
-                                   </div>
-                                 );
-                               }
-
-                               return filtered.map((c: any) => (
-                                 <div key={c._id} className="bg-white p-6 rounded-[28px] border border-stone-100 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 hover:shadow-md transition-all">
+                            {closings.map((c: any) => (
+                               <div key={c._id} className="bg-white p-6 rounded-[28px] border border-stone-100 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 hover:shadow-md transition-all">
                                   <div className="flex items-center gap-4">
                                      <div className="w-12 h-12 bg-stone-100 rounded-2xl flex items-center justify-center text-stone-400">
                                         <History size={20} />
@@ -2806,8 +2404,7 @@ export default function App() {
                                      </div>
                                   </div>
                                </div>
-                             ));
-                           })()}
+                            ))}
                          </div>
                       </div>
                     )}
@@ -2899,7 +2496,7 @@ export default function App() {
                         onClick={() => { setOrdersTab('completed'); setOrdersSearchTerm(''); }}
                         className={`flex-1 py-3 text-xs font-black uppercase tracking-wider rounded-xl transition-all ${ordersTab === 'completed' ? 'bg-white text-stone-800 shadow-sm' : 'text-stone-500 hover:text-stone-700'}`}
                       >
-                        Concluídos ({orders.filter(o => !o.archived && (o.status === 'completed' || o.status === 'cancelled') && new Date(o.createdAt).toDateString() === new Date().toDateString()).length})
+                        Concluídos ({orders.filter(o => !o.archived && (o.status === 'completed' || o.status === 'cancelled')).length})
                       </button>
                       <button
                         onClick={() => { setOrdersTab('archived'); setOrdersSearchTerm(''); }}
@@ -2934,14 +2531,11 @@ export default function App() {
                     {/* Master Orders List */}
                     <div className="space-y-4">
                       {(() => {
-                        const isToday = (date: string | Date) => new Date(date).toDateString() === new Date().toDateString();
                         const activeList = orders.filter(o => !o.archived && o.status !== 'completed' && o.status !== 'cancelled');
-                        const completedList = orders.filter(o => !o.archived && (o.status === 'completed' || o.status === 'cancelled') && isToday(o.createdAt));
+                        const completedList = orders.filter(o => !o.archived && (o.status === 'completed' || o.status === 'cancelled'));
                         const archivedList = orders.filter(o => {
                           if (!ordersSearchTerm) {
-                            // Show orders that are archived OR finished orders from different days
-                            const isOldFinished = (o.status === 'completed' || o.status === 'cancelled') && !isToday(o.createdAt);
-                            return o.archived === true || isOldFinished;
+                            return o.archived === true;
                           }
                           const term = ordersSearchTerm.toLowerCase();
                           const idMatch = o.id?.toLowerCase().includes(term);
@@ -3082,20 +2676,6 @@ export default function App() {
                                   <X size={20} /> Cancelar
                                 </button>
                               )}
-                              
-                              {order.clientInfo.deliveryType === 'delivery' && (order.status === 'preparing' || order.status === 'shipped') && (
-                                <button
-                                  onClick={() => {
-                                    const link = `${window.location.origin}/#driver/${order.id}`;
-                                    navigator.clipboard.writeText(`Link de Entrega: ${link}`);
-                                    setToast({ message: "Link do entregador copiado!", visible: true });
-                                    setTimeout(() => setToast({ message: "", visible: false }), 3000);
-                                  }}
-                                  className="flex-1 md:flex-none p-4 bg-stone-100 text-stone-700 rounded-2xl hover:bg-stone-200 transition-all font-bold flex items-center justify-center gap-2 text-sm"
-                                >
-                                  <Copy size={20} /> Link do Entregador
-                                </button>
-                              )}
                               {(order.status === 'completed' || order.status === 'cancelled') && !order.archived && (
                                 <button 
                                   onClick={async () => {
@@ -3146,19 +2726,6 @@ export default function App() {
                               >
                                 <Printer size={20} /> Imprimir
                               </button>
-                              {order.clientInfo.deliveryType === 'delivery' && (
-                                <button 
-                                  onClick={() => {
-                                    const url = `${window.location.origin}/#track/${order.id}`;
-                                    navigator.clipboard.writeText(url);
-                                    setToast({ message: "Link de rastreio copiado!", visible: true });
-                                    setTimeout(() => setToast({ message: '', visible: false }), 3000);
-                                  }}
-                                  className="flex-1 md:flex-none p-4 bg-purple-100 text-amarena-purple rounded-2xl hover:bg-purple-200 transition-all font-bold flex items-center justify-center gap-2 text-sm"
-                                >
-                                  <MapPin size={20} /> Link Rastreio
-                                </button>
-                              )}
                             </div>
                           </div>
                         ));
@@ -3282,6 +2849,29 @@ export default function App() {
                         <div className="space-y-4 mb-8">
                            <input type="text" placeholder="Título da Promoção (ex: Semana do Sorvete)" value={settings?.activePromotionTitle || ''} onChange={e => setSettings({...settings, activePromotionTitle: e.target.value})} className="w-full p-3 bg-stone-50 rounded-xl outline-none" />
                            <textarea placeholder="Descrição da Promoção" value={settings?.activePromotionBody || ''} onChange={e => setSettings({...settings, activePromotionBody: e.target.value})} className="w-full p-3 bg-stone-50 rounded-xl outline-none" />
+                           <div className="flex flex-col gap-2">
+                             <div className="flex gap-2">
+                               <input type="text" placeholder="URL da Imagem de Destaque (Opcional)" value={settings?.activePromotionImage || ''} onChange={e => setSettings({...settings, activePromotionImage: e.target.value})} className="w-full p-3 bg-stone-50 rounded-xl outline-none" />
+                               <label className="bg-stone-200 text-stone-600 px-4 py-3 rounded-xl font-bold cursor-pointer hover:bg-stone-300 transition-colors flex items-center justify-center whitespace-nowrap">
+                                 Upload
+                                 <input type="file" accept="image/*" className="hidden" onChange={async (e) => {
+                                   if (e.target.files && e.target.files[0]) {
+                                     try {
+                                       const base64 = await resizePromoImage(e.target.files[0]);
+                                       setSettings({...settings, activePromotionImage: base64});
+                                     } catch (err) {
+                                       console.error(err);
+                                     }
+                                   }
+                                 }} />
+                               </label>
+                             </div>
+                             {settings?.activePromotionImage && settings.activePromotionImage.startsWith('data:image') && (
+                                <button onClick={() => setSettings({...settings, activePromotionImage: ''})} className="text-xs text-red-500 font-bold self-start uppercase tracking-widest hover:underline mt-1">
+                                  Remover Imagem
+                                </button>
+                             )}
+                           </div>
                         </div>
 
                         {/* Notificações (Ephemeral) */}
@@ -3717,10 +3307,28 @@ export default function App() {
                 <ShoppingBag className="text-primary" />
                 <h3 className="font-bold text-stone-800">Seu Pedido</h3>
               </div>
-              {cart.map((item, idx) => (
-                <div key={idx} className="flex justify-between items-center py-2 border-b border-stone-50 last:border-0 grow">
-                  <span className="text-stone-600 font-medium">{item.name}</span>
-                  <span className="font-bold text-stone-800 whitespace-nowrap ml-4">R$ {item.price.toFixed(2)}</span>
+              {cart.length === 0 ? (
+                <div className="text-center text-stone-400 py-4 text-sm font-medium">Seu carrinho está vazio</div>
+              ) : cart.map((item, idx) => (
+                <div key={idx} className="flex justify-between items-center py-3 border-b border-stone-50 last:border-0 grow">
+                  <span className="text-stone-600 font-medium pr-4">{item.name}</span>
+                  <div className="flex items-center gap-3">
+                    <span className="font-bold text-stone-800 whitespace-nowrap">R$ {item.price.toFixed(2)}</span>
+                    <button 
+                      onClick={() => {
+                        const newCart = cart.filter((_, i) => i !== idx);
+                        setCart(newCart);
+                        if (newCart.length === 0) {
+                          setCurrentScreen('home');
+                          showToast('Carrinho vazio');
+                        }
+                      }}
+                      className="text-stone-300 hover:text-red-500 transition-colors p-1 rounded-full hover:bg-red-50"
+                      title="Remover item"
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
                 </div>
               ))}
               {deliveryFee > 0 && (
@@ -3907,7 +3515,7 @@ export default function App() {
       {/* Dynamic Animated Background Moved inside container */}
       
       {/* Actual App Container */}
-      <div className={`w-full ${currentScreen === 'admin' ? 'h-screen' : 'max-w-2xl min-h-screen relative'} bg-white/15 backdrop-blur-[2px] shadow-premium relative overflow-x-hidden transition-all duration-500 border-x border-amarena/10 z-10`}>
+      <div className={`w-full ${currentScreen === 'admin' ? 'h-screen' : 'max-w-2xl min-h-screen relative'} bg-white/15 backdrop-blur-[2px] shadow-premium relative overflow-x-hidden transition-all duration-500 border-x border-amarena/10 z-10 no-print`}>
         <AnimatedBackground />
         <AnimatePresence mode="wait">
           <motion.div
@@ -3967,65 +3575,44 @@ export default function App() {
 
       {/* Actual Hidden Ticket for Browser Printing */}
       <OrderTicket order={printOrder} />
-      <DailyClosingTicket orders={orders} operatorName={operatorName} />
 
       <AnimatePresence>
-        {driverOrderId && (
-          <DriverSingleOrderConsole 
-            orderId={driverOrderId} 
-            onClose={() => {
-               setDriverOrderId(null);
-               window.location.hash = '';
-            }} 
-          />
-        )}
-      </AnimatePresence>
-
-      <AnimatePresence>
-        {publicTrackingOrderId && (
+        {showPromoModal && settings?.activePromotionImage && (
           <motion.div 
+            key="promo-modal"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[100] bg-stone-50 flex flex-col"
+            style={{ zIndex: 999999 }}
+            className="fixed inset-0 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
+            onClick={() => setShowPromoModal(false)}
           >
-             <div className="p-6 bg-white border-b border-stone-100 flex items-center justify-between no-print">
-                <div className="flex items-center gap-3">
-                   <div className="bg-amarena-red p-2.5 rounded-2xl text-white shadow-lg shadow-amarena-red/20"><IceCream size={24} /></div>
-                   <div>
-                      <h2 className="font-brand text-2xl text-stone-800 italic">Amarena Tracking</h2>
-                      <p className="text-[10px] font-black text-stone-400 uppercase tracking-widest">Acompanhe seu pedido em tempo real</p>
-                   </div>
-                </div>
+            <motion.div 
+              key="promo-modal-content"
+              initial={{ scale: 0.9, y: 20 }}
+              animate={{ scale: 1, y: 0 }}
+              exit={{ scale: 0.9, y: 20 }}
+              className="bg-stone-900 rounded-[32px] overflow-hidden w-full max-w-lg shadow-2xl flex flex-col max-h-[90vh]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="relative w-full overflow-hidden bg-stone-800 flex items-center justify-center flex-1">
+                <img 
+                  src={settings.activePromotionImage} 
+                  alt={settings.activePromotionTitle}
+                  className="w-full h-auto max-h-[75vh] object-contain"
+                />
                 <button 
-                  onClick={() => {
-                    setPublicTrackingOrderId(null);
-                    window.location.hash = '';
-                  }}
-                  className="p-3 bg-stone-50 rounded-2xl text-stone-500 hover:bg-stone-100 transition-all hover:rotate-90"
+                  onClick={() => setShowPromoModal(false)}
+                  className="absolute top-4 right-4 p-2 bg-black/50 hover:bg-black/80 text-white rounded-full transition-colors backdrop-blur-md"
                 >
-                   <X size={20} />
+                  <X size={20} />
                 </button>
-             </div>
-             <div className="flex-1 overflow-y-auto p-4 md:p-10 w-full bg-stone-50/50">
-                <div className="max-w-xl mx-auto">
-                   <div className="bg-white p-6 rounded-[32px] border border-stone-100 shadow-sm mb-6 flex justify-between items-center">
-                      <div>
-                         <p className="text-[10px] font-black text-stone-300 uppercase tracking-widest mb-1">Senha do Pedido</p>
-                         <p className="text-2xl font-brand text-amarena-purple uppercase">#{publicTrackingOrderId.slice(-4)}</p>
-                      </div>
-                      <div className="text-right">
-                         <p className="text-[10px] font-black text-stone-300 uppercase tracking-widest mb-1">Status Atual</p>
-                         <p className="font-bold text-stone-800 text-sm">Monitorando via GPS</p>
-                      </div>
-                   </div>
-                   <OrderLiveTracker orderId={publicTrackingOrderId} />
-                   
-                   <div className="mt-12 text-center text-stone-300">
-                      <p className="text-[10px] font-black uppercase tracking-[0.3em]">Amarena Sorvetes — Passos MG</p>
-                   </div>
-                </div>
-             </div>
+              </div>
+              <div className="p-6 text-center shrink-0">
+                <h3 className="font-bold text-2xl mb-2 text-white">{settings.activePromotionTitle}</h3>
+                <p className="text-stone-300 text-sm">{settings.activePromotionBody}</p>
+              </div>
+            </motion.div>
           </motion.div>
         )}
       </AnimatePresence>

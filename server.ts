@@ -231,14 +231,36 @@ async function startServer() {
     }
   });
 
+// Helper function to send notification to a phone
+async function sendNotificationToPhone(phone: string, title: string, body: string, db: Db) {
+  try {
+    initFirebaseAdmin();
+    const tokens = await db.collection("pushTokens").find({ phone }).toArray();
+    const registrationTokens = tokens.map(t => t.token);
+
+    if (registrationTokens.length > 0) {
+      await admin.messaging().sendEachForMulticast({
+        tokens: registrationTokens,
+        notification: { title, body },
+      });
+      console.log(`[Amarena] Push notification sent to phone ${phone}`);
+    }
+  } catch (err) {
+    console.error("[Amarena] Error sending push notification:", err);
+  }
+}
+
   // Push Notifications
   app.post("/api/push-token", async (req, res) => {
     try {
       const db = await getDb();
-      const { token } = req.body;
+      const { token, phone } = req.body;
+      const updateData: any = { token, updatedAt: new Date() };
+      if (phone) updateData.phone = phone;
+
       await db.collection("pushTokens").updateOne(
         { token },
-        { $set: { token, updatedAt: new Date() } },
+        { $set: updateData },
         { upsert: true }
       );
       res.json({ message: "Token registered" });
@@ -331,6 +353,9 @@ async function startServer() {
   app.patch("/api/admin/orders/:id", authenticateAdmin, async (req, res) => {
     try {
       const db = await getDb();
+      const order = await db.collection("orders").findOne({ _id: new ObjectId(req.params.id) });
+      if (!order) return res.status(404).json({ error: "Pedido não encontrado" });
+
       const updateFields: any = {};
       if (req.body.status !== undefined) updateFields.status = req.body.status;
       if (req.body.archived !== undefined) updateFields.archived = req.body.archived;
@@ -340,6 +365,17 @@ async function startServer() {
         { _id: new ObjectId(req.params.id) },
         { $set: updateFields }
       );
+
+      // Trigger push notification if status changed to 'shipped'
+      if (req.body.status === 'shipped' && order.status !== 'shipped' && order.clientInfo?.phone) {
+        await sendNotificationToPhone(
+          order.clientInfo.phone,
+          "Pedido a caminho! 🚚",
+          `Seu pedido #${order._id.toString().slice(-4).toUpperCase()} saiu para entrega.`,
+          db
+        );
+      }
+
       res.json({ message: "Pedido atualizado com sucesso" });
     } catch (err: unknown) {
       res.status(500).json({ error: String(err) });
@@ -366,6 +402,8 @@ async function startServer() {
     try {
       const db = await getDb();
       const { lat, lng } = req.body;
+      const order = await db.collection("orders").findOne({ _id: new ObjectId(req.params.id) });
+
       await db.collection("orders").updateOne(
         { _id: new ObjectId(req.params.id) },
         { 
@@ -375,6 +413,17 @@ async function startServer() {
           } 
         }
       );
+
+      // Trigger push notification if status changed to 'shipped'
+      if (order && order.status !== 'shipped' && order.clientInfo?.phone) {
+        await sendNotificationToPhone(
+          order.clientInfo.phone,
+          "Pedido a caminho! 🚚",
+          `Seu pedido #${order._id.toString().slice(-4).toUpperCase()} saiu para entrega. Acompanhe no app!`,
+          db
+        );
+      }
+
       res.json({ message: "Localização atualizada" });
     } catch (err: unknown) {
       res.status(500).json({ error: String(err) });
@@ -390,40 +439,6 @@ async function startServer() {
       );
       if (!order) return res.status(404).json({ error: "Pedido não encontrado" });
       res.json(order.deliveryLocation || null);
-    } catch (err: unknown) {
-      res.status(500).json({ error: String(err) });
-    }
-  });
-
-  // Driver Endpoints (No Admin Auth required to allow them to use their link)
-  app.patch("/api/driver/orders/:id/location", async (req, res) => {
-    try {
-      const db = await getDb();
-      const { lat, lng } = req.body;
-      await db.collection("orders").updateOne(
-        { _id: new ObjectId(req.params.id) },
-        { 
-          $set: { 
-            deliveryLocation: { lat, lng, updatedAt: new Date() },
-            status: "shipped" 
-          } 
-        }
-      );
-      res.json({ message: "Localização atualizada" });
-    } catch (err: unknown) {
-      res.status(500).json({ error: String(err) });
-    }
-  });
-
-  app.patch("/api/driver/orders/:id/status", async (req, res) => {
-    try {
-      const db = await getDb();
-      const { status } = req.body;
-      await db.collection("orders").updateOne(
-        { _id: new ObjectId(req.params.id) },
-        { $set: { status } }
-      );
-      res.json({ message: "Status atualizado" });
     } catch (err: unknown) {
       res.status(500).json({ error: String(err) });
     }
@@ -482,45 +497,6 @@ async function startServer() {
       const doc = { ...req.body, createdAt: new Date().toISOString() };
       await db.collection("daily_closings").insertOne(doc);
       res.json({ message: "Fechamento registrado com sucesso" });
-    } catch (err) {
-      res.status(500).json({ error: String(err) });
-    }
-  });
-
-  // Analytics
-  app.post("/api/analytics/visit", async (req, res) => {
-    try {
-      const db = await getDb();
-      const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD
-      await db.collection("daily_visits").updateOne(
-        { date: today },
-        { $inc: { count: 1 }, $setOnInsert: { date: today } },
-        { upsert: true }
-      );
-      res.json({ success: true });
-    } catch (err) {
-      res.status(500).json({ error: String(err) });
-    }
-  });
-
-  app.get("/api/analytics/stats", authenticateAdmin, async (req, res) => {
-    try {
-      const db = await getDb();
-      const today = new Date().toISOString().split('T')[0];
-      const todayStats = await db.collection("daily_visits").findOne({ date: today });
-      const totalVisits = await db.collection("daily_visits").aggregate([
-        { $group: { _id: null, total: { $sum: "$count" } } }
-      ]).toArray();
-      
-      const totalOrders = await db.collection("orders").countDocuments();
-      const totalClients = (await db.collection("orders").distinct("clientInfo.phone")).length;
-
-      res.json({
-        todayVisits: todayStats ? todayStats.count : 0,
-        totalVisits: totalVisits[0] ? totalVisits[0].total : 0,
-        totalOrders,
-        totalClients
-      });
     } catch (err) {
       res.status(500).json({ error: String(err) });
     }

@@ -1,10 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { collection, query, where, onSnapshot, doc, updateDoc } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import axios from 'axios';
 import { motion, AnimatePresence } from 'motion/react';
-import { Truck, MapPin, CheckCircle, Navigation, Phone, Clock, ChevronRight, Map as MapIcon, Loader2 } from 'lucide-react';
+import { Truck, MapPin, CheckCircle, Navigation, Phone, Clock, ChevronRight } from 'lucide-react';
 import { Order } from '../types';
-import { OrderLiveTracker } from './OrderLiveTracker';
 
 interface DeliveryConsoleProps {
   onBack: () => void;
@@ -16,38 +14,41 @@ export const DeliveryConsole: React.FC<DeliveryConsoleProps> = ({ onBack }) => {
   const [activeTrackingId, setActiveTrackingId] = useState<string | null>(null);
   const watchIdRef = useRef<number | null>(null);
 
+  const fetchOrders = async () => {
+    try {
+      const token = localStorage.getItem('amarena_admin_token');
+      const res = await axios.get('/api/admin/orders', {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      // Monitor only confirmed (to be delivered) or already shipped
+      setOrders(res.data.filter((o: Order) => 
+        o.status === 'confirmed' || o.status === 'shipped'
+      ).filter((o: Order) => o.clientInfo.deliveryType === 'delivery'));
+    } catch (err) {
+      console.error("Error fetching delivery orders:", err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
-    // Monitor orders that are preparing, confirmed or shipped
-    const q = query(
-      collection(db, 'orders'),
-      where('status', 'in', ['preparing', 'confirmed', 'shipped'])
-    );
-    
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const data = snapshot.docs.map(d => ({ ...d.data(), id: d.id } as Order));
-      // Filtra os que tem modo delivery
-      const deliveries = data.filter(o => o.clientInfo?.deliveryType === 'delivery');
-      setOrders(deliveries);
-      setLoading(false);
-    }, (err) => {
-      console.error("Error fetching deliveries:", err);
-      setLoading(false);
-    });
-    
-    return () => unsubscribe();
+    fetchOrders();
+    const interval = setInterval(fetchOrders, 30000); // 30s refresh
+    return () => clearInterval(interval);
   }, []);
 
   const updateLocation = async (orderId: string, lat: number, lng: number) => {
     try {
-      await updateDoc(doc(db, 'orders', orderId), { 
-        deliveryLocation: { lat, lng }
+      const token = localStorage.getItem('amarena_admin_token');
+      await axios.patch(`/api/admin/orders/${orderId}/location`, { lat, lng }, {
+        headers: { Authorization: `Bearer ${token}` }
       });
     } catch (err) {
       console.error("Error updating location:", err);
     }
   };
 
-  const startDelivery = async (orderId: string) => {
+  const startDelivery = (orderId: string) => {
     setActiveTrackingId(orderId);
     
     if (watchIdRef.current) {
@@ -62,11 +63,11 @@ export const DeliveryConsole: React.FC<DeliveryConsoleProps> = ({ onBack }) => {
       { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 }
     );
 
-    try {
-      await updateDoc(doc(db, 'orders', orderId), { status: 'shipped' });
-    } catch (err) {
-      console.error("Error starting delivery:", err);
-    }
+    // Also update status immediately
+    const token = localStorage.getItem('amarena_admin_token');
+    axios.patch(`/api/admin/orders/${orderId}`, { status: 'shipped' }, {
+      headers: { Authorization: `Bearer ${token}` }
+    }).then(fetchOrders);
   };
 
   const completeDelivery = async (orderId: string) => {
@@ -77,7 +78,11 @@ export const DeliveryConsole: React.FC<DeliveryConsoleProps> = ({ onBack }) => {
     setActiveTrackingId(null);
 
     try {
-      await updateDoc(doc(db, 'orders', orderId), { status: 'completed' });
+      const token = localStorage.getItem('amarena_admin_token');
+      await axios.patch(`/api/admin/orders/${orderId}`, { status: 'delivered' }, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      fetchOrders();
     } catch (err) {
       console.error("Error completing delivery:", err);
     }
@@ -86,7 +91,7 @@ export const DeliveryConsole: React.FC<DeliveryConsoleProps> = ({ onBack }) => {
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center p-20 text-stone-400">
-        <Loader2 className="animate-spin mb-4" size={48} />
+        <Truck className="animate-bounce mb-4" size={48} />
         <p>Carregando entregas...</p>
       </div>
     );
@@ -152,12 +157,6 @@ export const DeliveryConsole: React.FC<DeliveryConsoleProps> = ({ onBack }) => {
                     <p className="text-xs font-medium">Pedido feito em: {new Date(order.createdAt).toLocaleTimeString()}</p>
                   </div>
                 </div>
-
-                {activeTrackingId === order.id && (
-                  <div className="mb-6 animate-in fade-in zoom-in duration-500">
-                    <OrderLiveTracker orderId={order.id} />
-                  </div>
-                )}
 
                 <div className="flex gap-2">
                   {order.status === 'confirmed' ? (
