@@ -366,6 +366,13 @@ async function sendNotificationToPhone(phone: string, title: string, body: strin
       }
 
       const db = await getDb();
+      const sDocOrder: any = await db.collection("settings").findOne({ _id: new ObjectId("000000000000000000000001") });
+      if (sDocOrder?.isKitchenPaused === true) {
+        return res.status(400).json({
+          error: "Cozinha pausada",
+          message: "Estamos com alta demanda na cozinha no momento! Novos pedidos estão pausados temporariamente. Tente novamente em alguns minutinhos."
+        });
+      }
       const { items, total, deliveryFee, paymentMethod, clientInfo, source } = req.body;
       const orderDoc = {
         items: items || [],
@@ -502,6 +509,12 @@ async function sendNotificationToPhone(phone: string, title: string, body: strin
       const parsed = JSON.parse(rawJson);
       const isDelivery = String(parsed?.deliveryType || "delivery").toLowerCase() !== "pickup";
       const isTest = process.env.WHATSAPP_TEST_MODE === "true";
+
+      // Trava de segurança: se a cozinha estiver pausada por sobrecarga, NUNCA grava pedido (mesmo em modo teste)
+      if (ctx.settings?.isKitchenPaused === true) {
+        console.log("[Amarena-WhatsApp-Order] Bloqueado: cozinha pausada por alta demanda.");
+        return null;
+      }
 
       // Trava de segurança: em produção, NUNCA grava pedido com loja fechada
       if (!isTest) {
@@ -1035,10 +1048,13 @@ async function sendNotificationToPhone(phone: string, title: string, body: strin
 
         const { brHour, dateStr: todayBR, timeStr: nowBRStr } = getBrasiliaTimeInfo();
         const isManualOpen = settings.isStoreOpen !== false;
+        const isKitchenPausedNow = settings.isKitchenPaused === true;
         const isTestMode = process.env.WHATSAPP_TEST_MODE === "true";
-        isBalcaoOpenNow = isTestMode ? isManualOpen : (isManualOpen && brHour >= 12 && brHour < 22);
-        isDeliveryOpenNow = isTestMode ? isManualOpen : (isManualOpen && brHour >= 12 && brHour < 21);
-        const statusAgoraStr = isBalcaoOpenNow
+        isBalcaoOpenNow = !isKitchenPausedNow && (isTestMode ? isManualOpen : (isManualOpen && brHour >= 12 && brHour < 22));
+        isDeliveryOpenNow = !isKitchenPausedNow && (isTestMode ? isManualOpen : (isManualOpen && brHour >= 12 && brHour < 21));
+        const statusAgoraStr = isKitchenPausedNow
+          ? "COZINHA TEMPORARIAMENTE PAUSADA POR ALTA DEMANDA (sobrecarga de pedidos)! Informe com simpatia que estamos com muitos pedidos agora e pausamos novos pedidos por alguns minutinhos para garantir a qualidade; peça para o cliente aguardar um pouquinho e chamar novamente em breve! NUNCA confirme envio imediato nem gere pedido agora!"
+          : isBalcaoOpenNow
           ? (isDeliveryOpenNow ? "LOJA E DELIVERY ABERTOS AGORA (Delivery até 21h, Balcão até 22h)" : "BALCÃO ABERTO até 22h (Delivery já encerrou às 21h)")
           : "FECHADA NO MOMENTO (abrimos todos os dias às 12h! NUNCA diga que pode entregar agora nem prometa entrega imediata; diga com simpatia que abrimos às 12h e que pode deixar o pedido anotado na fila para confirmarmos às 12h!)";
 

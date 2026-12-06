@@ -673,6 +673,7 @@ type AppSettings = {
   milkshakeDisabledSizes?: string[];
   deliveryFee?: number;
   deliveryTime?: string;
+  isKitchenPaused?: boolean;
   activePromotionTitle?: string;
   activePromotionBody?: string;
   activePromotionImage?: string;
@@ -1525,8 +1526,21 @@ export default function App() {
               </div>
             )}
 
+            {/* Kitchen Paused Banner - Home */}
+            {isStoreOpen && settings?.isKitchenPaused && (
+              <div className="w-full px-5 max-w-3xl mb-4 sticky top-2 z-[60]">
+                <div className="bg-amber-500 text-white p-4 rounded-2xl shadow-xl flex items-center gap-3">
+                  <span className="text-2xl">⏳</span>
+                  <div>
+                    <p className="font-black text-sm uppercase tracking-wide leading-tight">Alta demanda na cozinha — Pedidos pausados</p>
+                    <p className="text-xs opacity-95 font-medium">Pausamos novos pedidos por alguns minutinhos para garantir a qualidade. Voltamos já!</p>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Delivery Time Pill - Home */}
-            {isStoreOpen && (
+            {isStoreOpen && !settings?.isKitchenPaused && (
               <div className="w-full px-5 max-w-3xl mb-3 flex justify-center">
                 <div className="inline-flex flex-wrap items-center justify-center gap-2 px-4 py-2 rounded-full bg-white border border-stone-100 shadow-sm text-xs font-bold text-stone-700">
                   <span className="w-2 h-2 rounded-full bg-amarena-green animate-pulse" />
@@ -2745,6 +2759,109 @@ export default function App() {
                         })()}
                       </div>
                     </div>
+
+                    {/* Controle Rápido de Pico: Tempo de Espera & Pausar Cozinha */}
+                    {(() => {
+                      const currentDeliveryTime = settings?.deliveryTime || '30 a 50 min';
+                      const isKitchenPaused = settings?.isKitchenPaused === true;
+
+                      const saveQuickSettings = async (patch: Record<string, any>, toastMsg: string) => {
+                        const newSettings = { ...settings, ...patch };
+                        setSettings(newSettings);
+                        try {
+                          await axios.put('/api/settings', newSettings, {
+                            headers: { Authorization: `Bearer ${localStorage.getItem('amarena_admin_token')}` }
+                          });
+                          showToast(toastMsg);
+                        } catch (err) {
+                          console.error('Erro ao salvar controle rápido:', err);
+                          alert('Erro ao salvar alteração.');
+                        }
+                      };
+
+                      const shiftMinutes = (delta: number) => {
+                        const nums = currentDeliveryTime.match(/\d+/g)?.map(Number) || [30, 50];
+                        const minM = Math.max(15, (nums[0] || 30) + delta);
+                        const maxM = Math.max(minM + 10, (nums[1] || minM + 20) + delta);
+                        const nextVal = `${minM} a ${maxM} min`;
+                        saveQuickSettings({ deliveryTime: nextVal }, `Tempo atualizado: ${nextVal}`);
+                      };
+
+                      return (
+                        <div className={`mt-6 bg-white p-6 md:p-8 rounded-[32px] shadow-sm border-2 transition-all ${isKitchenPaused ? 'border-amber-400 bg-amber-50/40' : 'border-stone-100'}`}>
+                          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+                            <div className="space-y-3">
+                              <div className="flex flex-wrap items-center gap-3">
+                                <span className="text-xs font-black text-stone-400 uppercase tracking-widest">⏱️ Tempo de Espera Atual:</span>
+                                <span className="px-3.5 py-1 rounded-full bg-amarena-purple/10 text-amarena-purple font-black text-sm">
+                                  {currentDeliveryTime}
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap gap-2">
+                                {[
+                                  { label: '30 a 40 min', sub: 'Normal' },
+                                  { label: '40 a 60 min', sub: 'Movimento' },
+                                  { label: '60 a 80 min', sub: 'Pico' }
+                                ].map((preset) => (
+                                  <button
+                                    key={preset.label}
+                                    type="button"
+                                    onClick={() => saveQuickSettings({ deliveryTime: preset.label }, `Tempo atualizado: ${preset.label}`)}
+                                    className={`px-4 py-2.5 rounded-2xl text-xs font-bold border-2 transition-all cursor-pointer ${
+                                      currentDeliveryTime === preset.label
+                                        ? 'bg-amarena-purple text-white border-amarena-purple shadow-md'
+                                        : 'bg-stone-50 text-stone-700 border-stone-200 hover:border-amarena-purple/40'
+                                    }`}
+                                  >
+                                    {preset.label} <span className="opacity-70 font-medium">({preset.sub})</span>
+                                  </button>
+                                ))}
+                                <button
+                                  type="button"
+                                  onClick={() => shiftMinutes(15)}
+                                  className="px-4 py-2.5 rounded-2xl text-xs font-black bg-orange-50 text-orange-700 border-2 border-orange-200 hover:bg-orange-100 transition-all cursor-pointer"
+                                >
+                                  +15 min
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => shiftMinutes(-15)}
+                                  className="px-4 py-2.5 rounded-2xl text-xs font-black bg-stone-50 text-stone-600 border-2 border-stone-200 hover:bg-stone-100 transition-all cursor-pointer"
+                                >
+                                  -15 min
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-col items-stretch lg:items-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  saveQuickSettings(
+                                    { isKitchenPaused: !isKitchenPaused },
+                                    !isKitchenPaused
+                                      ? 'Cozinha pausada! Novos pedidos (App e WhatsApp IA) bloqueados temporariamente.'
+                                      : 'Cozinha retomada! Novos pedidos liberados normalmente.'
+                                  )
+                                }
+                                className={`px-6 py-4 rounded-2xl font-black text-sm uppercase tracking-wide flex items-center justify-center gap-2.5 transition-all cursor-pointer shadow-md ${
+                                  isKitchenPaused
+                                    ? 'bg-amarena-green text-white hover:brightness-105 animate-pulse'
+                                    : 'bg-amber-500 text-white hover:bg-amber-600'
+                                }`}
+                              >
+                                {isKitchenPaused ? '▶️ RETOMAR NOVOS PEDIDOS' : '⏸️ PAUSAR PEDIDOS (COZINHA CHEIA)'}
+                              </button>
+                              <span className="text-[11px] font-semibold text-stone-500 text-center lg:text-right">
+                                {isKitchenPaused
+                                  ? 'App e WhatsApp IA estão avisando alta demanda e segurando novos pedidos.'
+                                  : 'Pausa temporária sem fechar a loja (bloqueia App e WhatsApp IA).'}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
 
@@ -4096,6 +4213,11 @@ export default function App() {
             setLoading(true);
             if (!isStoreOpen) {
               alert("Desculpe, o delivery está fechado no momento. Nosso horário de funcionamento é das 12h às 21h.");
+              setLoading(false);
+              return;
+            }
+            if (settings?.isKitchenPaused) {
+              alert("Estamos com alta demanda na cozinha no momento! Novos pedidos estão pausados por alguns minutinhos. Tente novamente em breve.");
               setLoading(false);
               return;
             }
