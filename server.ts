@@ -136,10 +136,14 @@ async function startServer() {
     "https://amarenapassos.com.br",
     "https://www.amarenapassos.com.br",
     "https://chat.amarenapassos.com.br",
+    "https://teste.amarenapassos.com.br",
+    "https://amarena-batatais.onrender.com",
     "capacitor://localhost",
     "http://localhost",
     "https://localhost",
     "http://localhost:3000",
+    "http://localhost:3001",
+    "http://127.0.0.1:3001",
     "http://localhost:5173"
   ]);
   app.use(cors({
