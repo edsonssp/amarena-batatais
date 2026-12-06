@@ -1,5 +1,6 @@
 export interface Order {
   id: string;
+  source?: 'app' | 'whatsapp_ia' | string;
   items: any[];
   total: number;
   deliveryFee: number;

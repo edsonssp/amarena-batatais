@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { AdminWhatsAppChat } from './components/AdminWhatsAppChat';
 import { getToken } from 'firebase/messaging';
 import { messaging } from './lib/firebase';
 import { motion, AnimatePresence } from 'motion/react';
@@ -35,7 +36,8 @@ import {
   Truck,
   Star,
   Search,
-  Archive
+  Archive,
+  Banknote
 } from 'lucide-react';
 import axios from 'axios';
 import AnimatedBackground from './components/AnimatedBackground';
@@ -341,7 +343,7 @@ const OrderHistory = ({ clientPhone, clientName, setCurrentScreen, setCart, setV
         </div>
       )}
 
-      <div className="p-4 pt-0 space-y-6 max-w-lg mx-auto">
+      <div className="p-4 pt-0 space-y-6 max-w-3xl mx-auto">
         <h3 className="px-2 text-[10px] font-black text-stone-400 uppercase tracking-[0.2em] mb-2">Histórico de Atividade</h3>
         {loadingHistory ? (
           <div className="flex flex-col items-center py-20 gap-4">
@@ -544,6 +546,22 @@ const OrderTicket = ({ order }: { order: Order | null }) => {
   );
 };
 
+const ProductSkeleton = () => (
+  <div className="bg-white p-5 rounded-[32px] shadow-sm border border-stone-100 flex items-center justify-between gap-4 animate-pulse">
+    <div className="flex items-center gap-4 w-full">
+      <div className="w-20 h-20 bg-stone-100 rounded-[24px] flex-shrink-0"></div>
+      <div className="flex flex-col flex-1 gap-2">
+        <div className="h-4 bg-stone-100 rounded-md w-3/4"></div>
+        <div className="h-3 bg-stone-100 rounded-md w-1/2"></div>
+      </div>
+    </div>
+    <div className="flex flex-col items-end gap-2 shrink-0">
+      <div className="h-4 bg-stone-100 rounded-md w-16"></div>
+      <div className="w-10 h-10 bg-stone-100 rounded-[14px]"></div>
+    </div>
+  </div>
+);
+
 const SplashScreen = () => (
   <div className="fixed inset-0 z-[100] bg-white/90 flex flex-col items-center justify-center backdrop-blur-sm">
     <motion.div 
@@ -648,17 +666,25 @@ type AppSettings = {
   milkshake?: Record<string, number>;
   potePersonalizado?: Record<string, number>;
   acaiAddons?: string[];
+  acaiLaranjas?: string[];
+  acaiVerdes?: string[];
+  acaiDisabledSizes?: string[];
   milkshakeAddons?: string[];
+  milkshakeDisabledSizes?: string[];
   deliveryFee?: number;
   activePromotionTitle?: string;
   activePromotionBody?: string;
   activePromotionImage?: string;
+  saiposUnavailableFlavors?: string[];
+  saiposLastSyncAt?: string;
+  saiposLastSyncSummary?: string;
 };
 
 export default function App() {
   const getInitialScreen = () => {
     const path = window.location.pathname;
     if (path === '/admin') return 'admin';
+    if (path === '/success') return 'success';
     const hash = window.location.hash.replace('#', '');
     const validScreens = ['home', 'sorvete', 'picole', 'potes', 'acai', 'promos', 'milkshake', 'potePersonalizado', 'whatsapp', 'admin', 'checkout', 'success', 'history'];
     if (validScreens.includes(hash)) return hash as any;
@@ -709,12 +735,56 @@ export default function App() {
     };
   }, []);
 
-  const [products, setProducts] = useState<Product[]>([]);
+  const knownOrderIdsRef = useRef<Set<string>>(new Set());
+
+  const playNotificationSound = () => {
+    try {
+      const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+      const oscillator = audioCtx.createOscillator();
+      const gainNode = audioCtx.createGain();
+      
+      oscillator.type = 'sine';
+      oscillator.frequency.setValueAtTime(880, audioCtx.currentTime); // A5
+      oscillator.frequency.setValueAtTime(1046.50, audioCtx.currentTime + 0.1); // C6
+      
+      gainNode.gain.setValueAtTime(0.1, audioCtx.currentTime);
+      gainNode.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.5);
+      
+      oscillator.connect(gainNode);
+      gainNode.connect(audioCtx.destination);
+      
+      oscillator.start();
+      oscillator.stop(audioCtx.currentTime + 0.5);
+    } catch (e) {
+      console.error("Audio play failed", e);
+    }
+  };
+
+  const [products, setProducts] = useState<Product[]>(() => {
+    try {
+      const cached = localStorage.getItem('amarena_products_cache');
+      return cached ? JSON.parse(cached) : [];
+    } catch { return []; }
+  });
   const [orders, setOrders] = useState<Order[]>([]);
-  const [settings, setSettings] = useState<AppSettings | null>(null);
+  const [settings, setSettings] = useState<AppSettings | null>(() => {
+    try {
+      const cached = localStorage.getItem('amarena_settings_cache');
+      if (!cached) return null;
+      const parsed = JSON.parse(cached);
+      // Não trava a tela com "fechada" vindo de cache antigo antes da API responder
+      return { ...parsed, isStoreOpen: true };
+    } catch { return null; }
+  });
+  const [, setClockTick] = useState(0);
   const [loading, setLoading] = useState(false);
-  const [isInitialLoading, setIsInitialLoading] = useState(true);
-  const [adminSection, setAdminSection] = useState<'dashboard' | 'products' | 'orders' | 'addons' | 'settings' | 'delivery' | 'daily-closing'>('dashboard');
+  const [isInitialLoading, setIsInitialLoading] = useState(() => {
+    return !localStorage.getItem('amarena_products_cache');
+  });
+  const [isFetchingProducts, setIsFetchingProducts] = useState(() => {
+    return !localStorage.getItem('amarena_products_cache');
+  });
+  const [adminSection, setAdminSection] = useState<'dashboard' | 'products' | 'orders' | 'whatsapp' | 'addons' | 'settings' | 'delivery' | 'daily-closing'>('dashboard');
   const [isAdminLoggedIn, setIsAdminLoggedIn] = useState(!!localStorage.getItem('amarena_admin_token'));
   const [operatorName, setOperatorName] = useState('');
   const [ordersTab, setOrdersTab] = useState<'active' | 'completed' | 'archived'>('active');
@@ -725,10 +795,13 @@ export default function App() {
   const [promoTitle, setPromoTitle] = useState('');
   const [promoBody, setPromoBody] = useState('');
   const [showPromoModal, setShowPromoModal] = useState(false);
+  const [selectedImage, setSelectedImage] = useState<{ src: string, alt: string } | null>(null);
   
   // New States for UX
   const [searchQuery, setSearchQuery] = useState('');
   const [toast, setToast] = useState<{ message: string; visible: boolean }>({ message: '', visible: false });
+  const [newVerdeInput, setNewVerdeInput] = useState('');
+  const [newLaranjaInput, setNewLaranjaInput] = useState('');
   
   // Login State
   const [adminUser, setAdminUser] = useState('');
@@ -736,13 +809,19 @@ export default function App() {
 
   // Checkout State
   const [cart, setCart] = useState<{ name: string, price: number, quantity: number }[]>([]);
-  const [paymentMethod, setPaymentMethod] = useState<'card' | 'pix' | 'delivery_payment' | null>('delivery_payment');
+  const [paymentMethod, setPaymentMethod] = useState<'card_delivery' | 'pix' | 'cash' | null>('card_delivery');
   const [pixCopied, setPixCopied] = useState(false);
+  const [changeFor, setChangeFor] = useState('');
 
   useEffect(() => {
-    // Direct routing for admin access via URL path
-    if (window.location.pathname === '/admin' || window.location.hash === '#admin') {
+    // Direct routing for admin & standalone WhatsApp Chat window
+    if (window.location.pathname === '/whatsapp' || window.location.hash === '#whatsapp') {
       setCurrentScreen('admin');
+      setAdminSection('whatsapp');
+    } else if (window.location.pathname === '/admin' || window.location.hash === '#admin') {
+      setCurrentScreen('admin');
+    } else if (window.location.pathname === '/success' || window.location.hash === '#success') {
+      setCurrentScreen('success');
     }
     
     const registerToken = async () => {
@@ -854,9 +933,32 @@ export default function App() {
     setTimeout(() => setToast({ message: '', visible: false }), 2000);
   };
 
+  const isStoreOpenNow = () => {
+    try {
+      const now = new Date();
+      // Horário oficial de Brasília (UTC-3, sem horário de verão)
+      const brHour = (now.getUTCHours() - 3 + 24) % 24;
+
+      // Regra oficial automatizada: Abre às 12:00 e fecha pontualmente às 21:00
+      const isWithinDeliveryHours = brHour >= 12 && brHour < 21;
+
+      // Se estiver fora do horário das 12h às 21h, SEMPRE está fechada automaticamente
+      if (!isWithinDeliveryHours) {
+        return false;
+      }
+
+      // Se estiver no horário permitido, respeita caso o admin pause manualmente
+      return settings?.isStoreOpen ?? true;
+    } catch (e) {
+      return settings?.isStoreOpen ?? true;
+    }
+  };
+
+  const isStoreOpen = isStoreOpenNow();
+
   const addToCart = (item: { name: string, price: number, quantity: number }) => {
-    if (settings?.isStoreOpen === false) {
-      alert("Desculpe, a loja está fechada no momento e não estamos aceitando pedidos.");
+    if (!isStoreOpen) {
+      alert("Desculpe, o delivery está fechado no momento. Nosso horário de funcionamento é das 12h às 21h.");
       return;
     }
     setCart(prev => [...prev, item]);
@@ -869,6 +971,9 @@ export default function App() {
 
   // Product Management State
   const [editingProduct, setEditingProduct] = useState<Partial<Product> | null>(null);
+  const [productToDelete, setProductToDelete] = useState<Product | null>(null);
+  const [isDeletingProduct, setIsDeletingProduct] = useState(false);
+  const productFormRef = React.useRef<HTMLDivElement | null>(null);
 
   const [isDragging, setIsDragging] = useState(false);
 
@@ -974,11 +1079,17 @@ export default function App() {
 
   const fetchProducts = async () => {
     try {
-      const res = await axios.get('/api/products');
-      setProducts(res.data);
-      preloadImages(res.data);
+      const res = await axios.get('/api/products', { params: { _t: Date.now() } });
+      setProducts(prev => {
+        if (JSON.stringify(prev) === JSON.stringify(res.data)) return prev;
+        preloadImages(res.data);
+        try { localStorage.setItem('amarena_products_cache', JSON.stringify(res.data)); } catch {}
+        return res.data;
+      });
     } catch (err) {
       console.error("Error fetching products:", err);
+    } finally {
+      setIsFetchingProducts(false);
     }
   };
 
@@ -987,7 +1098,25 @@ export default function App() {
       const res = await axios.get('/api/admin/orders', {
         headers: { Authorization: `Bearer ${localStorage.getItem('amarena_admin_token')}` }
       });
-      setOrders(res.data);
+      const newOrders = res.data;
+      
+      // Check for new orders
+      if (knownOrderIdsRef.current.size > 0 && isAdminLoggedIn) {
+        let hasNew = false;
+        newOrders.forEach((o: any) => {
+          if (!knownOrderIdsRef.current.has(o.id)) {
+            hasNew = true;
+          }
+        });
+        if (hasNew) {
+          playNotificationSound();
+        }
+      }
+      
+      // Update known IDs
+      newOrders.forEach((o: any) => knownOrderIdsRef.current.add(o.id));
+      
+      setOrders(prev => JSON.stringify(prev) === JSON.stringify(newOrders) ? prev : newOrders);
     } catch (err) {
       console.error("Error fetching orders:", err);
     }
@@ -995,8 +1124,12 @@ export default function App() {
 
   const fetchSettings = async () => {
     try {
-      const res = await axios.get('/api/settings');
-      setSettings(res.data);
+      const res = await axios.get('/api/settings', { params: { _t: Date.now() } });
+      setSettings(prev => {
+        if (JSON.stringify(prev) === JSON.stringify(res.data)) return prev;
+        try { localStorage.setItem('amarena_settings_cache', JSON.stringify(res.data)); } catch {}
+        return res.data;
+      });
     } catch (err) {
       console.error("Error fetching settings:", err);
     }
@@ -1007,7 +1140,7 @@ export default function App() {
       const res = await axios.get('/api/daily-closings', {
         headers: { Authorization: `Bearer ${localStorage.getItem('amarena_admin_token')}` }
       });
-      setClosings(res.data);
+      setClosings(prev => JSON.stringify(prev) === JSON.stringify(res.data) ? prev : res.data);
     } catch (err) {
       console.error("Error fetching closings:", err);
     }
@@ -1016,33 +1149,47 @@ export default function App() {
   useEffect(() => {
     let isMounted = true;
 
-    const load = async () => {
+    const load = () => {
       if (!isMounted) return;
-      try {
-        const promises = [fetchProducts(), fetchSettings()];
-        if (isAdminLoggedIn) {
-          promises.push(fetchOrders());
-          promises.push(fetchClosings());
-        }
-        await Promise.all(promises);
-      } finally {
-        setTimeout(() => setIsInitialLoading(false), 300); // Reduced delay for faster perceived loading
-      }
-    };
-    load();
-
-    // Auto-refresh data to keep the store front and admin panel synced
-    const intervalId = setInterval(() => {
       fetchProducts();
+      fetchSettings();
       if (isAdminLoggedIn) {
         fetchOrders();
         fetchClosings();
       }
-    }, 30000); // Every 30 seconds
+      setTimeout(() => setIsInitialLoading(false), 800); // Fast perceived loading
+    };
+    load();
 
-    return () => { 
-      isMounted = false; 
-      clearInterval(intervalId);
+    // Auto-refresh orders every 5s (keep products out of 5s loop to avoid 1.6MB lag spikes while editing)
+    const intervalId = setInterval(() => {
+      if (isAdminLoggedIn) {
+        fetchOrders();
+      }
+    }, 5000);
+
+    const slowIntervalId = setInterval(() => {
+      setClockTick(t => t + 1);
+      fetchSettings();
+      if (!isAdminLoggedIn) {
+        fetchProducts();
+      } else {
+        fetchClosings();
+      }
+    }, 30000);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible" && isAdminLoggedIn) {
+        fetchOrders();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+       isMounted = false;
+       clearInterval(intervalId);
+       clearInterval(slowIntervalId);
+       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [isAdminLoggedIn]);
 
@@ -1066,50 +1213,142 @@ export default function App() {
     setCurrentScreen('home');
   };
 
+  const startEditingProduct = (p: Product) => {
+    const normalizedId = p.id || (p as any)._id;
+    setEditingProduct({
+      ...p,
+      id: normalizedId,
+      category: p.category || 'sorvete',
+      price: typeof p.price === 'number' ? p.price : Number(p.price) || 0,
+      active: p.active ?? true
+    });
+    showToast(`Editando: ${p.name}`);
+    setTimeout(() => {
+      productFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 50);
+  };
+
   const handleProductSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
       setLoading(true);
       const token = localStorage.getItem('amarena_admin_token');
+      const productId = editingProduct?.id || (editingProduct as any)?._id;
+      const payload = {
+        ...editingProduct,
+        category: editingProduct?.category || 'sorvete',
+        price: Number(editingProduct?.price) || 0,
+        active: editingProduct?.active ?? true
+      };
       
       let response;
-      if (editingProduct?.id) {
-        response = await axios.put(`/api/products/${editingProduct.id}`, editingProduct, {
+      if (productId) {
+        response = await axios.put(`/api/products/${productId}`, payload, {
           headers: { Authorization: `Bearer ${token}` }
         });
       } else {
-        response = await axios.post('/api/products', editingProduct, {
+        response = await axios.post('/api/products', payload, {
           headers: { Authorization: `Bearer ${token}` }
         });
       }
 
       if (response.status === 200 || response.status === 201) {
         setEditingProduct(null);
-        fetchProducts();
-        alert("Produto salvo com sucesso!");
+        await fetchProducts();
+        showToast(productId ? "Produto atualizado com sucesso!" : "Produto criado com sucesso!");
       } else {
         throw new Error(`Erro do servidor: ${response.status} - ${JSON.stringify(response.data)}`);
       }
-    } catch (err: unknown) {
+    } catch (err: any) {
       console.error("DEBUG ERR:", err);
-      const errorMessage = (err instanceof Error) ? err.message : "Erro desconhecido ao salvar produto.";
-      alert(`Erro detalhado: ${errorMessage}`);
+      const status = err?.response?.status;
+      if (status === 401 || status === 403) {
+        showToast("Sessão expirada! Saia e entre novamente no Admin.");
+      } else {
+        const errorMessage = err?.response?.data?.error || (err instanceof Error ? err.message : "Erro ao salvar produto.");
+        showToast(`Erro ao salvar: ${errorMessage}`);
+      }
     } finally {
       setLoading(false);
     }
   };
 
-  const handleDeleteProduct = async (id: string) => {
-    if (!confirm("Deseja realmente excluir este produto?")) return;
+  const handleDeleteProduct = (productOrId: Product | string) => {
+    const prod = typeof productOrId === 'string'
+      ? products.find(item => (item.id || (item as any)._id) === productOrId) || { id: productOrId, name: 'este produto', category: 'sorvete', price: 0 } as Product
+      : productOrId;
+    setProductToDelete(prod);
+  };
+
+  const toggleProductActive = async (p: Product) => {
+    const targetId = p.id || (p as any)._id;
+    const prevActive = p.active ?? true;
+    const nextActive = !prevActive;
+
+    // Atualização otimista imediata na tela
+    setProducts(prev => {
+      const updated = prev.map(item =>
+        (item.id || (item as any)._id) === targetId ? { ...item, active: nextActive } : item
+      );
+      try { localStorage.setItem('amarena_products_cache', JSON.stringify(updated)); } catch {}
+      return updated;
+    });
+
     try {
       const token = localStorage.getItem('amarena_admin_token');
-      await axios.delete(`/api/products/${id}`, {
+      await axios.put(`/api/products/${targetId}`, {
+        name: p.name,
+        category: p.category,
+        subcategory: p.subcategory,
+        price: p.price,
+        description: p.description,
+        image: p.image,
+        active: nextActive
+      }, {
         headers: { Authorization: `Bearer ${token}` }
       });
+      showToast(nextActive ? `${p.name} agora está Disponível!` : `${p.name} marcado como Indisponível!`);
+    } catch (err: any) {
+      console.error("Erro ao alterar status do produto:", err);
+      // Reverte estado se falhar no servidor
+      setProducts(prev => prev.map(item =>
+        (item.id || (item as any)._id) === targetId ? { ...item, active: prevActive } : item
+      ));
+      const status = err?.response?.status;
+      if (status === 401 || status === 403) {
+        showToast("Sessão expirada! Saia e entre novamente no Admin.");
+      } else {
+        showToast("Erro ao alterar status do produto. Tente novamente.");
+      }
+    }
+  };
+
+  const confirmDeleteProduct = async () => {
+    if (!productToDelete) return;
+    const targetId = productToDelete.id || (productToDelete as any)._id;
+    try {
+      setIsDeletingProduct(true);
+      const token = localStorage.getItem('amarena_admin_token');
+      await axios.delete(`/api/products/${targetId}`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      setProducts(prev => prev.filter(item => (item.id || (item as any)._id) !== targetId));
+      if ((editingProduct?.id || (editingProduct as any)?._id) === targetId) {
+        setEditingProduct(null);
+      }
+      setProductToDelete(null);
+      showToast("Produto excluído com sucesso!");
       fetchProducts();
-    } catch (err) {
-      console.error(err);
-      alert("Erro ao excluir produto.");
+    } catch (err: any) {
+      console.error("Erro ao excluir produto:", err);
+      const status = err?.response?.status;
+      if (status === 401 || status === 403) {
+        showToast("Sessão expirada! Faça login novamente no Admin.");
+      } else {
+        showToast("Erro ao excluir produto. Tente novamente.");
+      }
+    } finally {
+      setIsDeletingProduct(false);
     }
   };
 
@@ -1159,17 +1398,55 @@ export default function App() {
   ];
 
   const acaiSizes = [
-    { id: '300', label: '300ml', price: settings?.acai?.['300'] || 25.90, rules: '3 verdes + 1 laranjas', icon: <CupSoda /> },
-    { id: '400', label: '400ml', price: settings?.acai?.['400'] || 30.90, rules: '3 verdes + 1 laranjas', icon: <CupSoda /> },
-    { id: '500', label: '500ml', price: settings?.acai?.['500'] || 36.90, rules: '3 verdes + 1 laranjas', icon: <CupSoda /> },
-    { id: '700', label: '700ml', price: settings?.acai?.['700'] || 44.90, rules: '3 verdes + 1 laranjas', icon: <CupSoda /> },
-    { id: 'M500', label: 'M (500ml)', price: settings?.acai?.['M500'] || 39.90, rules: '3 verdes + 2 laranjas', icon: <Soup /> },
-    { id: 'G800', label: 'G (800ml)', price: settings?.acai?.['G800'] || 48.90, rules: '3 verdes + 2 laranjas', icon: <Soup /> },
+    { id: '300', label: '300ml (Copo)', price: settings?.acai?.['300'] || 25.90, rules: '3 verdes + 1 laranja', icon: <CupSoda /> },
+    { id: '400', label: '400ml (Copo)', price: settings?.acai?.['400'] || 30.90, rules: '3 verdes + 1 laranja', icon: <CupSoda /> },
+    { id: '500', label: '500ml (Copo)', price: settings?.acai?.['500'] || 36.90, rules: '3 verdes + 1 laranja', icon: <CupSoda /> },
+    { id: '700', label: '700ml (Copo)', price: settings?.acai?.['700'] || 44.90, rules: '3 verdes + 1 laranja', icon: <CupSoda /> },
+    { id: 'M500', label: 'Tigela M (500ml)', price: settings?.acai?.['M500'] || 39.90, rules: '3 verdes + 2 laranjas', icon: <Soup /> },
+    { id: 'G800', label: 'Tigela G (800ml)', price: settings?.acai?.['G800'] || 48.90, rules: '3 verdes + 2 laranjas', icon: <Soup /> },
+  ];
+
+  const defaultLaranjas = [
+    'Bis',
+    'Bolacha Oreo triturada',
+    'Bombom Ouro Branco',
+    'Bombom Sonho de Valsa',
+    'Brigadeiro cremoso',
+    'Castanha de caju',
+    'Cereja',
+    'Disquete',
+    'Gotas de chocolate',
+    'Morango',
+    'Mousse de chocolate',
+    'Mousse de maracujá',
+    'Mousse de Ninho',
+    'Ovomaltine',
+    'Power Bol'
+  ];
+
+  const defaultVerdes = [
+    'Amendoim',
+    'Banana',
+    'Beijinho cremoso',
+    'Chantilly',
+    'Cobertura de chocolate',
+    'Cobertura de morango',
+    'Granola',
+    'Leite condensado',
+    'Leite em pó',
+    'Mel',
+    'Paçoca',
+    'Polpa de morango',
+    'Sorvete de Creme',
+    'Sorvete de Ninho trufado',
+    'Sorvete de Nutella',
+    'Sucrilhos',
+    'Uva'
   ];
 
   const acaiOptions = {
-    laranjas: ['Bolacha oreo triturada', 'Bombom Ouro branco', 'Bombom Sonho de valsa', 'Castanha de caju', 'Cereja', 'Disquete', 'Gotas de Chocolate'],
-    verdes: ['Banana', 'Beijinho cremoso', 'Cobertura de Chocolate', 'Cobertura de Morango', 'Granola', 'Leite condensado', 'Leite em Pó']
+    laranjas: settings?.acaiLaranjas && settings.acaiLaranjas.length > 0 ? settings.acaiLaranjas : defaultLaranjas,
+    verdes: settings?.acaiVerdes && settings.acaiVerdes.length > 0 ? settings.acaiVerdes : defaultVerdes
   };
 
   const paidAddons = [
@@ -1178,13 +1455,14 @@ export default function App() {
     { name: 'Kinder Bueno', price: 5.50 },
     { name: 'Creme de Valsa', price: 5.50 },
     { name: 'Kit Kat', price: 5.00 },
-    { name: 'Nutella', price: 5.00 }
+    { name: 'Nutella (Calda Pura)', price: 5.00 }
   ];
 
   const milkshakeSizes = [
-    { id: '300', label: '300ml', price: settings?.milkshake?.['300'] || 20.90 },
+    { id: '300', label: '300ml', price: settings?.milkshake?.['300'] || 21.90 },
     { id: '400', label: '400ml', price: settings?.milkshake?.['400'] || 25.90 },
     { id: '500', label: '500ml', price: settings?.milkshake?.['500'] || 28.90 },
+    { id: '700', label: '700ml', price: settings?.milkshake?.['700'] || 35.90 },
   ];
 
   /* REMOVED: sundaeSizes */
@@ -1209,7 +1487,7 @@ export default function App() {
           <div className="flex flex-col items-center no-print bg-[#fff9f5]/50 min-h-screen">
       {/* Header */}
       <header className="relative w-full bg-amarena-dark-red pt-8 pb-12 px-6 shadow-[0_10px_30px_rgba(150,18,29,0.3)] mb-8 overflow-visible border-b border-white/5">
-        <div className="flex items-start max-w-lg mx-auto relative z-30 w-full">
+        <div className="flex items-start max-w-3xl mx-auto relative z-30 w-full">
           <Logo />
           <button 
             onClick={() => setCurrentScreen('checkout')}
@@ -1232,22 +1510,22 @@ export default function App() {
       </header>
             
             {/* Store Closed Notice */}
-            {settings?.isStoreOpen === false && (
-              <div className="w-full px-5 max-w-lg mb-6 sticky top-2 z-[60]">
+            {!isStoreOpen && (
+              <div className="w-full px-5 max-w-3xl mb-6 sticky top-2 z-[60]">
                  <div className="bg-amarena-red text-white p-4 rounded-2xl shadow-xl flex items-center gap-4 animate-bounce">
                     <div className="bg-white/20 p-2 rounded-xl">
                        <X size={20} />
                     </div>
                     <div>
-                      <p className="font-bold text-sm uppercase tracking-widest leading-none mb-1">Loja Fechada</p>
-                      <p className="text-[10px] opacity-90">Não estamos aceitando pedidos no momento.</p>
+                      <p className="font-bold text-sm uppercase tracking-widest leading-none mb-1">Loja Fechada no momento</p>
+                      <p className="text-[10px] opacity-90 font-medium">Nosso horário de Delivery é todos os dias das 12:00 às 21:00.</p>
                     </div>
                  </div>
               </div>
             )}
 
             {/* Search Bar - Home */}
-            <div className="w-full px-5 max-w-lg mb-6 sticky top-2 z-40">
+            <div className="w-full px-5 max-w-3xl mb-6 sticky top-2 z-40">
               <div className="relative group">
                 <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-stone-400 group-focus-within:text-amarena-red transition-colors">
                   <Sliders size={18} />
@@ -1271,12 +1549,18 @@ export default function App() {
             </div>
             
             {searchQuery.trim() ? (
-              <div className="w-full px-5 max-w-lg space-y-4 mb-10 overflow-visible">
+              <div className="w-full px-5 max-w-3xl space-y-4 mb-10 overflow-visible">
                 <div className="flex justify-between items-center px-2 mb-2">
                   <h3 className="text-xl font-display font-bold text-stone-800 uppercase tracking-tight">Resultados</h3>
                   <span className="text-[10px] font-black text-stone-400 uppercase tracking-widest">{products.filter(p => (p.active ?? true) && p.name.toLowerCase().includes(searchQuery.toLowerCase())).length} itens</span>
                 </div>
-                {products
+                {isFetchingProducts ? (
+                  <div className="py-12 space-y-4">
+                    <ProductSkeleton />
+                    <ProductSkeleton />
+                    <ProductSkeleton />
+                  </div>
+                ) : products
                   .filter(p => (p.active ?? true) && (p.name.toLowerCase().includes(searchQuery.toLowerCase()) || p.description?.toLowerCase().includes(searchQuery.toLowerCase())))
                   .length === 0 ? (
                     <div className="py-12 text-center text-stone-400 bg-white rounded-[32px] border border-dashed border-stone-200">
@@ -1296,7 +1580,15 @@ export default function App() {
                           <div className="flex items-center gap-4">
                             <div className="w-16 h-16 bg-stone-50 rounded-[20px] overflow-hidden flex-shrink-0 border border-stone-50">
                                 {product.image ? (
-                                  <img src={product.image} alt={product.name} className="w-full h-full object-cover" />
+                                  <img 
+                                    src={product.image} 
+                                    alt={product.name} 
+                                    className="w-full h-full object-cover cursor-pointer hover:scale-110 transition-transform duration-300" 
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setSelectedImage({ src: product.image!, alt: product.name });
+                                    }}
+                                  />
                                 ) : (
                                   <div className="w-full h-full flex items-center justify-center text-stone-200">
                                     <IceCream size={24} />
@@ -1325,7 +1617,7 @@ export default function App() {
                 variants={containerVariants}
                 initial="hidden"
                 animate="show"
-                className="grid grid-cols-2 gap-3 w-full px-5 max-w-lg"
+                className="grid grid-cols-2 gap-3 w-full px-5 max-w-3xl"
               >
                 {menuItems.map((item) => (
                   <motion.button
@@ -1339,7 +1631,7 @@ export default function App() {
                     whileTap={{ scale: 0.95 }}
                     onClick={() => {
                       if (item.id === 'whatsapp') {
-                        window.open('https://wa.me/553599999999', '_blank'); // Replace with real number
+                        window.open('https://wa.me/5535998471089?text=Ol%C3%A1%21+Vim+pelo+aplicativo+e+gostaria+de+atendimento.', '_blank');
                         return;
                       }
                       setCurrentScreen(item.id as typeof currentScreen);
@@ -1356,21 +1648,56 @@ export default function App() {
             )}
 
             <div className="w-full px-5 pb-10 mt-10 space-y-3">
-               <div className="bg-white p-5 rounded-3xl shadow-sm border border-stone-100 flex items-center gap-4 hover:shadow-md transition-shadow">
-                  <div className="bg-red-100 p-3 rounded-2xl text-amarena-red"><MapPin size={20} /></div>
-                  <div>
-                    <p className="font-bold text-stone-800 text-sm">Rua Dois de Novembro</p>
-                    <p className="text-xs text-stone-400">Centro - Passos, MG</p>
-                  </div>
-               </div>
-               <div className="bg-white p-5 rounded-3xl shadow-sm border border-stone-100 flex items-center gap-4 hover:shadow-md transition-shadow">
-                  <div className="bg-green-100 p-3 rounded-2xl text-amarena-green"><MessageCircle size={20} /></div>
-                  <p className="font-bold text-stone-800 text-sm">Fale conosco no WhatsApp</p>
-               </div>
-               <div className="bg-white p-5 rounded-3xl shadow-sm border border-stone-100 flex items-center gap-4 hover:shadow-md transition-shadow">
-                  <div className="bg-pink-100 p-3 rounded-2xl text-pink-500"><Instagram size={20} /></div>
-                  <p className="font-bold text-stone-800 text-sm">@amarena.passos</p>
-               </div>
+               {/* Endereço / Google Maps */}
+               <a 
+                 href="https://www.google.com/maps/search/?api=1&query=Amarena+Sorvetes+Passos+Rua+Dois+de+Novembro"
+                 target="_blank"
+                 rel="noopener noreferrer"
+                 className="bg-white p-5 rounded-3xl shadow-sm border border-stone-100 flex items-center justify-between hover:shadow-md hover:border-amarena-red/30 transition-all active:scale-[0.98] cursor-pointer block"
+               >
+                 <div className="flex items-center gap-4">
+                   <div className="bg-red-100 p-3 rounded-2xl text-amarena-red flex-shrink-0"><MapPin size={20} /></div>
+                   <div>
+                     <p className="font-bold text-stone-800 text-sm">Rua Dois de Novembro</p>
+                     <p className="text-xs text-stone-400">Centro - Passos, MG • Ver rota no Maps</p>
+                   </div>
+                 </div>
+                 <ChevronRight size={18} className="text-stone-300" />
+               </a>
+
+               {/* WhatsApp */}
+               <a 
+                 href="https://wa.me/5535998471089?text=Ol%C3%A1%21+Vim+pelo+aplicativo+e+gostaria+de+atendimento."
+                 target="_blank"
+                 rel="noopener noreferrer"
+                 className="bg-white p-5 rounded-3xl shadow-sm border border-stone-100 flex items-center justify-between hover:shadow-md hover:border-amarena-green/30 transition-all active:scale-[0.98] cursor-pointer block"
+               >
+                 <div className="flex items-center gap-4">
+                   <div className="bg-green-100 p-3 rounded-2xl text-amarena-green flex-shrink-0"><MessageCircle size={20} /></div>
+                   <div>
+                     <p className="font-bold text-stone-800 text-sm">Fale conosco no WhatsApp</p>
+                     <p className="text-xs text-stone-400">(35) 99847-1089 • Atendimento online</p>
+                   </div>
+                 </div>
+                 <ChevronRight size={18} className="text-stone-300" />
+               </a>
+
+               {/* Instagram */}
+               <a 
+                 href="https://www.instagram.com/amarenapassos/"
+                 target="_blank"
+                 rel="noopener noreferrer"
+                 className="bg-white p-5 rounded-3xl shadow-sm border border-stone-100 flex items-center justify-between hover:shadow-md hover:border-pink-300 transition-all active:scale-[0.98] cursor-pointer block"
+               >
+                 <div className="flex items-center gap-4">
+                   <div className="bg-pink-100 p-3 rounded-2xl text-pink-500 flex-shrink-0"><Instagram size={20} /></div>
+                   <div>
+                     <p className="font-bold text-stone-800 text-sm">@amarenapassos</p>
+                     <p className="text-xs text-stone-400">Siga no Instagram • Novidades e fotos</p>
+                   </div>
+                 </div>
+                 <ChevronRight size={18} className="text-stone-300" />
+               </a>
             </div>
 
             <AnimatePresence>
@@ -1468,12 +1795,12 @@ export default function App() {
               </div>
             </div>
 
-            {settings?.isStoreOpen === false && (
+            {!isStoreOpen && (
               <div className="bg-amarena-red text-white p-4 rounded-2xl shadow-lg mb-8 flex items-center gap-4 animate-in slide-in-from-top-2 duration-300">
                 <X size={20} className="flex-shrink-0" />
                 <div>
-                  <p className="font-bold text-sm uppercase tracking-widest leading-none mb-1">Loja Fechada</p>
-                  <p className="text-[10px] opacity-90">Não estamos aceitando pedidos no momento.</p>
+                  <p className="font-bold text-sm uppercase tracking-widest leading-none mb-1">Loja Fechada no momento</p>
+                  <p className="text-[10px] opacity-90">Horário de Delivery: 12:00 às 21:00.</p>
                 </div>
               </div>
             )}
@@ -1538,7 +1865,15 @@ export default function App() {
                     animate="show"
                     className="grid grid-cols-1 gap-5"
                   >
-                    {products.filter(p => {
+                    {isFetchingProducts ? (
+                      <>
+                        <ProductSkeleton />
+                        <ProductSkeleton />
+                        <ProductSkeleton />
+                        <ProductSkeleton />
+                        <ProductSkeleton />
+                      </>
+                    ) : products.filter(p => {
                       const matchesCategory = currentScreen === 'sorvete' 
                         ? (p.category === 'sorvete' || p.category === 'potes')
                         : (p.category === currentScreen);
@@ -1563,9 +1898,13 @@ export default function App() {
                               <img 
                                 src={product.image} 
                                 loading="lazy"
-                                className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" 
+                                className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500 cursor-pointer" 
                                 alt={product.name} 
-                                referrerPolicy="no-referrer" 
+                                referrerPolicy="no-referrer"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSelectedImage({ src: product.image!, alt: product.name });
+                                }}
                               />
                             ) : (
                               <div className="w-full h-full flex items-center justify-center text-stone-200">
@@ -1596,7 +1935,8 @@ export default function App() {
         );
 
       case 'milkshake': {
-        const currentSizes = milkshakeSizes;
+        const disabledMilkshakeSizes = settings?.milkshakeDisabledSizes || [];
+        const currentSizes = milkshakeSizes.filter(s => !disabledMilkshakeSizes.includes(s.id));
         const currentOptions = milkshakeOptions.map(o => ({ name: o.name, price: o.price }));
 
         return (
@@ -1614,10 +1954,10 @@ export default function App() {
                 </h2>
               </div>
               
-              {settings?.isStoreOpen === false && (
+              {!isStoreOpen && (
                 <div className="bg-white/10 text-white p-3 rounded-xl border border-white/20 flex items-center gap-3">
                   <X size={16} />
-                  <p className="text-[10px] font-bold uppercase tracking-widest">Loja Fechada no momento</p>
+                  <p className="text-[10px] font-bold uppercase tracking-widest">Loja Fechada • Delivery das 12h às 21h</p>
                 </div>
               )}
 
@@ -1657,16 +1997,58 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Flavor Input */}
-              <div className="space-y-2">
-                <label className="text-sm font-bold text-stone-500 uppercase tracking-widest pl-1">Digite o Sabor</label>
-                <input 
-                  type="text"
-                  placeholder="Ex: Chocolate, Morango..."
-                  value={milkshakeFlavorInput}
-                  onChange={(e) => setMilkshakeFlavorInput(e.target.value)}
-                  className="w-full p-5 rounded-2xl bg-stone-50 border-2 border-stone-100 focus:border-amarena-purple outline-none font-bold text-stone-800 transition-all"
-                />
+              {/* Flavor Selection Box */}
+              <div className="space-y-3">
+                <div>
+                  <label className="text-sm font-bold text-stone-500 uppercase tracking-widest pl-1">Escolha o Sabor do Sorvete</label>
+                  <p className="text-xs text-stone-400 font-medium pl-1 mt-0.5">Selecione 1 sabor para o seu milkshake</p>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  {[
+                    { name: 'Morango', emoji: '🍓' },
+                    { name: 'Chocolate', emoji: '🍫' },
+                    { name: 'Ninho Trufado', emoji: '🥛' },
+                    { name: 'Sorvete de Nutella', emoji: '🌰' }
+                  ].map((flavor) => {
+                    const normKey = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+                    const unavailList = (settings?.saiposUnavailableFlavors || []).map(normKey);
+                    const fKey = normKey(flavor.name).replace(/^sorvete de\s+/, '');
+                    const isOutOfStock = unavailList.includes(fKey) || (fKey === 'chocolate' && unavailList.includes('chocolate meio amargo'));
+                    const isSelected = !isOutOfStock && milkshakeFlavorInput === flavor.name;
+                    return (
+                      <button
+                        key={flavor.name}
+                        type="button"
+                        disabled={isOutOfStock}
+                        onClick={() => { if (!isOutOfStock) setMilkshakeFlavorInput(flavor.name); }}
+                        className={`p-4 rounded-2xl border-2 flex items-center justify-between gap-2 text-left transition-all ${
+                          isOutOfStock
+                            ? 'border-red-100 bg-red-50/40 opacity-60 cursor-not-allowed'
+                            : isSelected
+                            ? 'border-amarena-purple bg-amarena-purple/5 shadow-md cursor-pointer'
+                            : 'border-stone-100 bg-white hover:border-amarena-purple/30 cursor-pointer'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="text-xl flex-shrink-0">{flavor.emoji}</span>
+                          <div className="flex flex-col min-w-0">
+                            <span className={`font-bold text-sm leading-tight ${isOutOfStock ? 'text-stone-400 line-through' : isSelected ? 'text-amarena-purple' : 'text-stone-700'}`}>
+                              {flavor.name}
+                            </span>
+                            {isOutOfStock && (
+                              <span className="text-[10px] font-black uppercase text-red-500 mt-0.5">Em falta</span>
+                            )}
+                          </div>
+                        </div>
+                        <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0 transition-all ${
+                          isOutOfStock ? 'border-red-200 bg-red-100' : isSelected ? 'border-amarena-purple bg-amarena-purple' : 'border-stone-200'
+                        }`}>
+                          {isSelected && <Check size={12} className="text-white" strokeWidth={3} />}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <section className="space-y-6">
@@ -1852,14 +2234,14 @@ export default function App() {
               <h2 className="text-xl font-bold tracking-tight">Açaí</h2>
             </div>
             
-            {settings?.isStoreOpen === false && (
+            {!isStoreOpen && (
               <div className="mx-6 mt-6 bg-amarena-red/5 p-4 rounded-2xl border border-amarena-red/10 flex items-center gap-4">
                 <div className="bg-amarena-red text-white p-2 rounded-xl">
                   <X size={16} />
                 </div>
                 <div>
-                  <p className="text-amarena-red font-bold text-xs uppercase tracking-widest leading-none mb-1">Loja Fechada</p>
-                  <p className="text-[9px] text-stone-500 font-medium">Não estamos aceitando pedidos agora.</p>
+                  <p className="text-amarena-red font-bold text-xs uppercase tracking-widest leading-none mb-1">Loja Fechada no momento</p>
+                  <p className="text-[9px] text-stone-500 font-medium">Nosso horário de Delivery é das 12h às 21h.</p>
                 </div>
               </div>
             )}
@@ -1868,7 +2250,9 @@ export default function App() {
               <div className="px-6 py-8 space-y-6 flex-1">
                 <h3 className="text-lg font-bold text-stone-800">Escolha o Tamanho</h3>
                 <div className="grid grid-cols-2 gap-4">
-                  {acaiSizes.map(size => (
+                  {acaiSizes
+                    .filter(size => !(settings?.acaiDisabledSizes || []).includes(size.id))
+                    .map(size => (
                     <button
                       key={size.id}
                       onClick={() => setSelectedSize(size.id)}
@@ -1903,65 +2287,142 @@ export default function App() {
 
                  <div className="flex-1 p-4 space-y-8 pb-20">
                     {(() => {
+                      const acaiIceCreams = [
+                        { name: 'Sorvete de Creme', emoji: '🍦' },
+                        { name: 'Sorvete de Ninho Trufado', emoji: '🥛' },
+                        { name: 'Sorvete de Nutella', emoji: '🌰' }
+                      ];
+                      const iceCreamNamesLower = acaiIceCreams.map(ic => ic.name.toLowerCase());
+                      const isIceCreamOpt = (val: string) => iceCreamNamesLower.includes(val.toLowerCase());
+
                       const maxVerdes = 3;
                       const maxLaranjas = (selectedSize === 'M500' || selectedSize === 'G800') ? 2 : 1;
                       
                       const countLaranjas = selections.filter(s => acaiOptions.laranjas.includes(s)).length;
                       const countVerdes = selections.filter(s => acaiOptions.verdes.includes(s)).length;
+                      const selectedIceCream = selections.find(s => isIceCreamOpt(s)) || null;
+                      const regularVerdes = acaiOptions.verdes.filter(opt => !isIceCreamOpt(opt));
 
                       return (
-                        <div className="grid grid-cols-2 gap-4">
-                           {/* Laranjas */}
-                           <div>
-                              <div className="bg-amarena-orange text-white p-3 rounded-t-2xl text-center text-[10px] font-black tracking-widest uppercase">
-                                 Laranjas ({countLaranjas}/{maxLaranjas})
+                        <div className="space-y-6">
+                          {/* Box Destacado de Sorvetes para o Açaí */}
+                          <div className="bg-purple-50/70 border-2 border-amarena-purple/20 rounded-3xl p-4 space-y-3">
+                            <div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <h4 className="text-xs font-black text-amarena-purple uppercase tracking-wide">
+                                  🍨 Vai querer sorvete no seu açaí? Temos 3 sabores
+                                </h4>
+                                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-black uppercase tracking-wider">
+                                  GRÁTIS NO SEU AÇAÍ
+                                </span>
                               </div>
-                              <div className="bg-amarena-orange/5 p-2 rounded-b-2xl space-y-2 border-x border-b border-amarena-orange/20">
-                                 {acaiOptions.laranjas.map(opt => {
-                                   const isSelected = selections.includes(opt);
-                                   return (
-                                     <button 
-                                       key={opt}
-                                       onClick={() => {
-                                         if (!isSelected && countLaranjas >= maxLaranjas) return;
-                                         setSelections(prev => isSelected ? prev.filter(i => i !== opt) : [...prev, opt]);
-                                       }}
-                                       className={`w-full p-3 rounded-xl text-[10px] font-bold text-left transition-all ${
-                                         isSelected ? 'bg-amarena-orange text-white shadow-md' : 'bg-white text-amarena-orange border border-amarena-orange/30'
-                                       } ${!isSelected && countLaranjas >= maxLaranjas ? 'opacity-30' : ''}`}
-                                     >
-                                       {opt}
-                                     </button>
-                                   );
-                                 })}
-                              </div>
-                           </div>
+                              <p className="text-[11px] text-stone-500 font-medium mt-1">
+                                GRÁTIS NO SEU AÇAÍ — escolha 1 sabor abaixo (não desconta dos seus acompanhamentos)
+                              </p>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                              {acaiIceCreams.map(ic => {
+                                const normKey = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+                                const unavailList = (settings?.saiposUnavailableFlavors || []).map(normKey);
+                                const icKey = normKey(ic.name).replace(/^sorvete de\s+/, '');
+                                const isOutOfStock = unavailList.includes(icKey);
+                                const isSelected = !isOutOfStock && selectedIceCream?.toLowerCase() === ic.name.toLowerCase();
+                                return (
+                                  <button
+                                    key={ic.name}
+                                    type="button"
+                                    disabled={isOutOfStock}
+                                    onClick={() => {
+                                      if (isOutOfStock) return;
+                                      if (isSelected) {
+                                        setSelections(prev => prev.filter(item => !isIceCreamOpt(item)));
+                                      } else {
+                                        setSelections(prev => [...prev.filter(item => !isIceCreamOpt(item)), ic.name]);
+                                      }
+                                    }}
+                                    className={`p-3.5 rounded-2xl border-2 flex items-center justify-between gap-2 text-left transition-all ${
+                                      isOutOfStock
+                                        ? 'border-red-100 bg-red-50/40 opacity-60 cursor-not-allowed'
+                                        : isSelected
+                                        ? 'border-amarena-purple bg-amarena-purple/5 shadow-md cursor-pointer'
+                                        : 'border-stone-100 bg-white hover:border-amarena-purple/30 cursor-pointer'
+                                    }`}
+                                  >
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <span className="text-lg flex-shrink-0">{ic.emoji}</span>
+                                      <div className="flex flex-col min-w-0">
+                                        <span className={`font-bold text-xs leading-tight ${isOutOfStock ? 'text-stone-400 line-through' : isSelected ? 'text-amarena-purple' : 'text-stone-700'}`}>
+                                          {ic.name}
+                                        </span>
+                                        {isOutOfStock && (
+                                          <span className="text-[10px] font-black uppercase text-red-500 mt-0.5">Em falta</span>
+                                        )}
+                                      </div>
+                                    </div>
+                                    <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0 transition-all ${
+                                      isSelected ? 'border-amarena-purple bg-amarena-purple' : 'border-stone-200'
+                                    }`}>
+                                      {isSelected && <Check size={12} className="text-white" strokeWidth={3} />}
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
 
-                           {/* Verdes */}
-                           <div>
-                              <div className="bg-amarena-green text-white p-3 rounded-t-2xl text-center text-[10px] font-black tracking-widest uppercase">
-                                 Verdes ({countVerdes}/{maxVerdes})
-                              </div>
-                              <div className="bg-amarena-green/5 p-2 rounded-b-2xl space-y-2 border-x border-b border-amarena-green/20">
-                                 {acaiOptions.verdes.map(opt => {
-                                   const isSelected = selections.includes(opt);
-                                   return (
-                                     <button 
-                                       key={opt}
-                                       onClick={() => {
-                                         if (!isSelected && countVerdes >= maxVerdes) return;
-                                         setSelections(prev => isSelected ? prev.filter(i => i !== opt) : [...prev, opt]);
-                                       }}
-                                       className={`w-full p-3 rounded-xl text-[10px] font-bold text-left transition-all ${
-                                         isSelected ? 'bg-amarena-green text-white shadow-md' : 'bg-white text-amarena-green border border-amarena-green/30'
-                                       } ${!isSelected && countVerdes >= maxVerdes ? 'opacity-30' : ''}`}
-                                     >
-                                       {opt}
-                                     </button>
-                                   );
-                                 })}
-                              </div>
-                           </div>
+                          <div className="grid grid-cols-2 gap-4">
+                             {/* Laranjas */}
+                             <div>
+                                <div className="bg-amarena-orange text-white p-3 rounded-t-2xl text-center text-[10px] font-black tracking-widest uppercase">
+                                   Laranjas ({countLaranjas}/{maxLaranjas})
+                                </div>
+                                <div className="bg-amarena-orange/5 p-2 rounded-b-2xl space-y-2 border-x border-b border-amarena-orange/20 max-h-[480px] overflow-y-auto">
+                                   {acaiOptions.laranjas.map(opt => {
+                                     const isSelected = selections.includes(opt);
+                                     return (
+                                       <button 
+                                         key={opt}
+                                         onClick={() => {
+                                           if (!isSelected && countLaranjas >= maxLaranjas) return;
+                                           setSelections(prev => isSelected ? prev.filter(i => i !== opt) : [...prev, opt]);
+                                         }}
+                                         className={`w-full p-3 rounded-xl text-[10px] font-bold text-left transition-all ${
+                                           isSelected ? 'bg-amarena-orange text-white shadow-md' : 'bg-white text-amarena-orange border border-amarena-orange/30'
+                                         } ${!isSelected && countLaranjas >= maxLaranjas ? 'opacity-30' : ''}`}
+                                       >
+                                         {opt}
+                                       </button>
+                                     );
+                                   })}
+                                </div>
+                             </div>
+
+                             {/* Verdes */}
+                             <div>
+                                <div className="bg-amarena-green text-white p-3 rounded-t-2xl text-center text-[10px] font-black tracking-widest uppercase">
+                                   Verdes ({countVerdes}/{maxVerdes})
+                                </div>
+                                <div className="bg-amarena-green/5 p-2 rounded-b-2xl space-y-2 border-x border-b border-amarena-green/20 max-h-[480px] overflow-y-auto">
+                                   {regularVerdes.map(opt => {
+                                     const isSelected = selections.includes(opt);
+                                     return (
+                                       <button 
+                                         key={opt}
+                                         onClick={() => {
+                                           if (!isSelected && countVerdes >= maxVerdes) return;
+                                           setSelections(prev => isSelected ? prev.filter(i => i !== opt) : [...prev, opt]);
+                                         }}
+                                         className={`w-full p-3 rounded-xl text-[10px] font-bold text-left transition-all ${
+                                           isSelected ? 'bg-amarena-green text-white shadow-md' : 'bg-white text-amarena-green border border-amarena-green/30'
+                                         } ${!isSelected && countVerdes >= maxVerdes ? 'opacity-30' : ''}`}
+                                       >
+                                         {opt}
+                                       </button>
+                                     );
+                                   })}
+                                </div>
+                             </div>
+                          </div>
                         </div>
                       );
                     })()}
@@ -1995,7 +2456,9 @@ export default function App() {
                    const maxLaranjas = (selectedSize === 'M500' || selectedSize === 'G800') ? 2 : 1;
                    
                    const countLaranjas = selections.filter(s => acaiOptions.laranjas.includes(s)).length;
+                   const acaiIceCreamLower = ['sorvete de creme', 'sorvete de ninho trufado', 'sorvete de nutella'];
                    const countVerdes = selections.filter(s => acaiOptions.verdes.includes(s)).length;
+                   const chosenIceCream = selections.find(s => acaiIceCreamLower.includes(s.toLowerCase())) || null;
                    
                    const selectedPaidAddons = selections.filter(s => paidAddons.find(a => a.name === s));
                    const paidTotal = selectedPaidAddons.reduce((acc, name) => acc + (paidAddons.find(a => a.name === name)?.price || 0), 0);
@@ -2033,8 +2496,12 @@ export default function App() {
                           className={`w-full py-5 text-lg uppercase font-black tracking-widest ${!canFinish ? 'opacity-50 cursor-not-allowed' : 'shadow-xl shadow-amarena-purple/20'}`}
                           onClick={() => {
                             if (sizeObj) {
+                              const otherSelections = selections.filter(s => !acaiIceCreamLower.includes(s.toLowerCase()));
+                              const ticketSelections = chosenIceCream
+                                ? [`COM ${chosenIceCream.toUpperCase()}`, ...otherSelections]
+                                : otherSelections;
                               addToCart({
-                                name: `Açaí ${sizeObj.label} (${selections.join(', ')})`,
+                                name: `Açaí ${sizeObj.label} (${ticketSelections.join(', ')})`,
                                 price: finalPrice,
                                 quantity: 1
                               });
@@ -2109,6 +2576,17 @@ export default function App() {
           );
         }
 
+        const isStandaloneWhatsApp =
+          window.location.hash === '#whatsapp' || window.location.pathname === '/whatsapp';
+
+        if (isStandaloneWhatsApp) {
+          return (
+            <div className="h-screen w-screen bg-stone-50 p-2 sm:p-4 overflow-hidden">
+              <AdminWhatsAppChat showToast={showToast} standalone />
+            </div>
+          );
+        }
+
         return (
           <div className="h-screen flex flex-col md:flex-row bg-stone-50/50">
             {/* Sidebar for PC optimization */}
@@ -2134,6 +2612,13 @@ export default function App() {
                 >
                   <History size={20} />
                   <span className="font-semibold">Pedidos</span>
+                </button>
+                <button 
+                  onClick={() => setAdminSection('whatsapp')}
+                  className={`w-full flex items-center gap-3 p-3 rounded-xl transition-all cursor-pointer ${adminSection === 'whatsapp' ? 'bg-amarena-green text-white shadow-md shadow-amarena-green/20' : 'text-stone-500 hover:bg-stone-50'}`}
+                >
+                  <MessageCircle size={20} />
+                  <span className="font-semibold">WhatsApp</span>
                 </button>
                 <button 
                    onClick={() => setAdminSection('daily-closing')}
@@ -2186,6 +2671,9 @@ export default function App() {
             {/* Main Content */}
             <main className="flex-1 overflow-y-auto p-6 md:p-10 print:p-0 print:bg-white">
               <div className="max-w-7xl mx-auto">
+                {adminSection === 'whatsapp' && (
+                  <AdminWhatsAppChat showToast={showToast} />
+                )}
                 {adminSection === 'dashboard' && (
                   <div className="animate-in fade-in slide-in-from-top-4 duration-500">
                     <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-8">
@@ -2231,7 +2719,17 @@ export default function App() {
                       </button>
                       <div className="bg-white p-8 rounded-[32px] shadow-sm border border-stone-100 flex flex-col items-center text-center">
                         <p className="text-sm font-bold text-stone-400 uppercase tracking-widest mb-1">Total Hoje</p>
-                        <p className="text-5xl font-display font-bold text-amarena-purple">R$ {orders.filter(o => new Date(o.createdAt).getDate() === new Date().getDate()).reduce((acc, curr) => acc + curr.total, 0).toFixed(0)}</p>
+                        <p className="text-5xl font-display font-bold text-amarena-purple">R$ {orders.filter(o => new Date(o.createdAt).toDateString() === new Date().toDateString() && o.status !== 'cancelled').reduce((acc, curr) => acc + curr.total, 0).toFixed(0)}</p>
+                        {(() => {
+                          const todayValid = orders.filter(o => new Date(o.createdAt).toDateString() === new Date().toDateString() && o.status !== 'cancelled');
+                          const waCount = todayValid.filter(o => o.source === 'whatsapp_ia').length;
+                          const appCount = todayValid.length - waCount;
+                          return (
+                            <p className="text-[11px] font-bold text-stone-500 mt-2">
+                              📱 App: {appCount} • 🤖 WhatsApp IA: {waCount}
+                            </p>
+                          );
+                        })()}
                       </div>
                     </div>
                   </div>
@@ -2284,6 +2782,39 @@ export default function App() {
 
                     <div className="bg-white rounded-[32px] border border-stone-100 shadow-sm overflow-hidden mb-8">
                        <div className="p-6 border-b border-stone-50 bg-stone-50/50">
+                          <h3 className="font-bold text-stone-800 uppercase tracking-wider text-xs">Vendas por Canal (Hoje)</h3>
+                       </div>
+                       <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+                          {(() => {
+                             const todayValid = orders.filter(o => new Date(o.createdAt).toDateString() === new Date().toDateString() && o.status !== 'cancelled');
+                             const waOrders = todayValid.filter(o => o.source === 'whatsapp_ia');
+                             const appOrders = todayValid.filter(o => o.source !== 'whatsapp_ia');
+                             const waTotal = waOrders.reduce((acc, o) => acc + o.total, 0);
+                             const appTotal = appOrders.reduce((acc, o) => acc + o.total, 0);
+                             return (
+                               <>
+                                 <div className="flex justify-between items-center p-4 bg-purple-50/60 border border-amarena-purple/15 rounded-2xl">
+                                    <div>
+                                       <p className="font-black text-amarena-purple text-sm">📱 Direto no App</p>
+                                       <p className="text-xs font-bold text-stone-500">{appOrders.length} {appOrders.length === 1 ? 'pedido' : 'pedidos'}</p>
+                                    </div>
+                                    <span className="font-black text-stone-800 text-lg">R$ {appTotal.toFixed(2)}</span>
+                                 </div>
+                                 <div className="flex justify-between items-center p-4 bg-emerald-50/70 border border-emerald-200 rounded-2xl">
+                                    <div>
+                                       <p className="font-black text-emerald-700 text-sm">🤖 Agente WhatsApp IA</p>
+                                       <p className="text-xs font-bold text-stone-500">{waOrders.length} {waOrders.length === 1 ? 'pedido' : 'pedidos'}</p>
+                                    </div>
+                                    <span className="font-black text-stone-800 text-lg">R$ {waTotal.toFixed(2)}</span>
+                                 </div>
+                               </>
+                             );
+                          })()}
+                       </div>
+                    </div>
+
+                    <div className="bg-white rounded-[32px] border border-stone-100 shadow-sm overflow-hidden mb-8">
+                       <div className="p-6 border-b border-stone-50 bg-stone-50/50">
                           <h3 className="font-bold text-stone-800 uppercase tracking-wider text-xs">Conferência por Meio de Pagamento</h3>
                        </div>
                        <div className="p-6 space-y-4">
@@ -2297,10 +2828,10 @@ export default function App() {
                              };
 
                              todayOrders.forEach(o => {
-                                const m = o.paymentMethod?.toUpperCase();
-                                if (m?.includes('DELIVERY')) methods.DELIVERY_PAYMENT.total += o.total;
-                                else if (m?.includes('PIX')) methods.PIX.total += o.total;
-                                else if (m?.includes('CARD')) methods.CARD.total += o.total;
+                                const m = o.paymentMethod?.toUpperCase() || '';
+                                if (m.includes('DELIVERY') || m.includes('ENTREGA') || m.includes('DINHEIRO') || m.includes('MAQUININHA')) methods.DELIVERY_PAYMENT.total += o.total;
+                                else if (m.includes('PIX')) methods.PIX.total += o.total;
+                                else if (m.includes('CARD')) methods.CARD.total += o.total;
                                 else methods.OUTROS.total += o.total;
                              });
 
@@ -2478,14 +3009,14 @@ export default function App() {
                           </button>
                         )}
 
-                        <button onClick={fetchOrders} className="p-2.5 bg-stone-100 rounded-xl text-stone-500 hover:bg-stone-200 transition-colors" title="Atualizar Pedidos">
-                          <History size={18} />
+                        <button onClick={fetchOrders} className="flex items-center gap-2 px-3 py-2.5 bg-stone-100 rounded-xl text-stone-600 hover:bg-stone-200 transition-colors text-xs font-bold" title="Atualizar Pedidos">
+                          <RefreshCcw size={16} /> Atualizar
                         </button>
                       </div>
                     </div>
 
                     {/* Navigation Tabs */}
-                    <div className="flex bg-stone-100 p-1.5 rounded-[20px] mb-8 gap-1 w-full max-w-lg">
+                    <div className="flex bg-stone-100 p-1.5 rounded-[20px] mb-8 gap-1 w-full max-w-3xl">
                       <button
                         onClick={() => { setOrdersTab('active'); setOrdersSearchTerm(''); }}
                         className={`flex-1 py-3 text-xs font-black uppercase tracking-wider rounded-xl transition-all ${ordersTab === 'active' ? 'bg-white text-stone-800 shadow-sm' : 'text-stone-500 hover:text-stone-700'}`}
@@ -2506,55 +3037,54 @@ export default function App() {
                       </button>
                     </div>
 
-                    {/* Search Field for Archive */}
-                    {ordersTab === 'archived' && (
-                      <div className="mb-6 relative">
-                        <input 
-                          type="text" 
-                          placeholder="Buscar por nome, telefone, nº do pedido, produto ou valor..."
-                          className="w-full pl-12 pr-4 py-3 bg-stone-50 rounded-2xl border border-stone-100 focus:border-amarena-purple/50 focus:bg-white outline-none text-stone-800 placeholder-stone-400 transition-all font-semibold text-sm"
-                          value={ordersSearchTerm}
-                          onChange={e => setOrdersSearchTerm(e.target.value)}
-                        />
-                        <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-stone-400" />
-                        {ordersSearchTerm && (
-                          <button 
-                            onClick={() => setOrdersSearchTerm('')} 
-                            className="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-black text-stone-400 hover:text-stone-600"
-                          >
-                            Limpar
-                          </button>
-                        )}
-                      </div>
-                    )}
+                    {/* Search Field for Orders */}
+                    <div className="mb-6 relative">
+                      <input 
+                        type="text" 
+                        placeholder="Buscar por nome, telefone, nº do pedido, produto ou valor..."
+                        className="w-full pl-12 pr-4 py-3 bg-stone-50 rounded-2xl border border-stone-100 focus:border-amarena-purple/50 focus:bg-white outline-none text-stone-800 placeholder-stone-400 transition-all font-semibold text-sm shadow-sm"
+                        value={ordersSearchTerm}
+                        onChange={e => setOrdersSearchTerm(e.target.value)}
+                      />
+                      <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-stone-400" />
+                      {ordersSearchTerm && (
+                        <button 
+                          onClick={() => setOrdersSearchTerm('')} 
+                          className="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-black text-stone-400 hover:text-stone-600 px-2 py-1 bg-stone-200/50 rounded-md"
+                        >
+                          Limpar
+                        </button>
+                      )}
+                    </div>
 
                     {/* Master Orders List */}
                     <div className="space-y-4">
                       {(() => {
                         const activeList = orders.filter(o => !o.archived && o.status !== 'completed' && o.status !== 'cancelled');
                         const completedList = orders.filter(o => !o.archived && (o.status === 'completed' || o.status === 'cancelled'));
-                        const archivedList = orders.filter(o => {
-                          if (!ordersSearchTerm) {
-                            return o.archived === true;
-                          }
-                          const term = ordersSearchTerm.toLowerCase();
-                          const idMatch = o.id?.toLowerCase().includes(term);
-                          const nameMatch = o.clientInfo?.name?.toLowerCase().includes(term);
-                          const phoneMatch = o.clientInfo?.phone?.toLowerCase().includes(term);
-                          const addressMatch = o.clientInfo?.address?.toLowerCase().includes(term);
-                          const valueMatch = o.total?.toString().includes(term);
-                          const itemsMatch = o.items?.some(it => it.name?.toLowerCase().includes(term));
-                          const paymentMatch = o.paymentMethod?.toLowerCase().includes(term);
-                          const statusMatch = o.status?.toLowerCase().includes(term);
-                          
-                          return idMatch || nameMatch || phoneMatch || addressMatch || valueMatch || itemsMatch || paymentMatch || statusMatch;
-                        });
+                        const archivedList = orders.filter(o => o.archived === true);
 
-                        const currentList = ordersTab === 'active' 
+                        let currentList = ordersTab === 'active' 
                           ? activeList 
                           : ordersTab === 'completed' 
                             ? completedList 
                             : archivedList;
+
+                        if (ordersSearchTerm) {
+                          const term = ordersSearchTerm.toLowerCase();
+                          currentList = currentList.filter(o => {
+                            const idMatch = o.id?.toLowerCase().includes(term);
+                            const nameMatch = o.clientInfo?.name?.toLowerCase().includes(term);
+                            const phoneMatch = o.clientInfo?.phone?.toLowerCase().includes(term);
+                            const addressMatch = o.clientInfo?.address?.toLowerCase().includes(term);
+                            const valueMatch = o.total?.toString().includes(term);
+                            const itemsMatch = o.items?.some(it => it.name?.toLowerCase().includes(term));
+                            const paymentMatch = o.paymentMethod?.toLowerCase().includes(term);
+                            const statusMatch = o.status?.toLowerCase().includes(term);
+                            
+                            return idMatch || nameMatch || phoneMatch || addressMatch || valueMatch || itemsMatch || paymentMatch || statusMatch;
+                          });
+                        }
 
                         if (currentList.length === 0) {
                           return (
@@ -2582,6 +3112,13 @@ export default function App() {
                                    order.status === 'shipped' ? 'Em Entrega' :
                                    order.status === 'cancelled' ? 'Cancelado' :
                                    'Finalizado'}
+                                </span>
+                                <span className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-widest ${
+                                  order.source === 'whatsapp_ia'
+                                    ? 'bg-emerald-100 text-emerald-700'
+                                    : 'bg-purple-50 text-amarena-purple'
+                                }`}>
+                                  {order.source === 'whatsapp_ia' ? '🤖 WhatsApp IA' : '📱 App'}
                                 </span>
                                 {order.archived && (
                                   <span className="px-3 py-1 bg-stone-100 text-stone-500 rounded-full text-[10px] font-bold uppercase tracking-widest">
@@ -2761,14 +3298,18 @@ export default function App() {
                                     <td className="px-6 py-4 font-bold text-stone-700">R$ {p.price.toFixed(2)}</td>
                                     <td className="px-6 py-4 text-right whitespace-nowrap flex gap-2 justify-end">
                                        <button 
-                                         onClick={() => { setEditingProduct(p); setAdminSection('products'); }}
-                                         className="p-2 bg-stone-100 text-stone-500 hover:text-amarena-green rounded-lg transition-all"
+                                         type="button"
+                                         onClick={() => startEditingProduct(p)}
+                                         title="Editar adicional"
+                                         className="p-2 bg-stone-100 text-stone-500 hover:text-amarena-green hover:bg-green-50 rounded-lg transition-all cursor-pointer"
                                        >
                                           <Edit size={16} />
                                        </button>
                                        <button 
-                                         onClick={() => { /* Implement delete function */ }}
-                                         className="p-2 bg-stone-100 text-stone-500 hover:text-red-500 rounded-lg transition-all"
+                                         type="button"
+                                         onClick={() => handleDeleteProduct(p)}
+                                         title="Excluir adicional"
+                                         className="p-2 bg-stone-100 text-stone-500 hover:text-red-500 hover:bg-red-50 rounded-lg transition-all cursor-pointer"
                                        >
                                           <Trash2 size={16} />
                                        </button>
@@ -2799,34 +3340,183 @@ export default function App() {
                           </button>
                         </div>
 
-                        <h3 className="font-bold text-stone-800 mb-6">Preços de Açaí</h3>
-                        <div className="grid grid-cols-2 gap-4">
-                           {['300', '400', '500', '700', 'M500', 'G800'].map(id => (
-                             <div key={id} className="space-y-1">
-                                <label className="text-[10px] font-bold text-stone-400 uppercase tracking-widest">{id}ml / {id === 'M500' ? 'M' : id === 'G800' ? 'G' : ''}</label>
-                                <input 
-                                  type="number"
-                                  className="w-full p-3 bg-stone-50 rounded-xl outline-none"
-                                  value={settings?.acai?.[id] || ''}
-                                  onChange={e => setSettings({...settings, acai: {...settings?.acai, [id]: parseFloat(e.target.value)}})}
-                                />
-                             </div>
-                           ))}
+                        <div className="mb-8 p-6 bg-purple-50/60 rounded-[24px] border border-amarena-purple/15 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                          <div>
+                            <h3 className="font-bold text-stone-800">Sincronização Automática — Saipos</h3>
+                            <p className="text-xs text-stone-500 mt-0.5">
+                              Atualiza preços e itens pausados a cada 15 min no App e no Atendente WhatsApp.
+                            </p>
+                            {settings?.saiposLastSyncSummary && (
+                              <p className="text-[11px] font-semibold text-amarena-purple mt-1.5">
+                                Última sincronização{settings.saiposLastSyncAt ? ` (${new Date(settings.saiposLastSyncAt).toLocaleString('pt-BR')})` : ''}: {settings.saiposLastSyncSummary}
+                              </p>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={async (e) => {
+                              const btn = e.currentTarget;
+                              btn.disabled = true;
+                              btn.textContent = 'SINCRONIZANDO...';
+                              try {
+                                const res = await axios.post('/api/admin/saipos/sync', {}, {
+                                  headers: { Authorization: `Bearer ${localStorage.getItem('amarena_admin_token')}` }
+                                });
+                                await Promise.all([fetchSettings(), fetchProducts()]);
+                                showToast(`Saipos sincronizada! ${res.data?.summary || ''}`);
+                              } catch (err: any) {
+                                showToast(err?.response?.data?.error || 'Erro ao sincronizar com a Saipos', 'error');
+                              } finally {
+                                btn.disabled = false;
+                                btn.textContent = '🔄 SINCRONIZAR SAIPOS AGORA';
+                              }
+                            }}
+                            className="px-5 py-3 rounded-full font-black text-[11px] tracking-wider bg-amarena-purple text-white shadow-md hover:opacity-90 transition-all cursor-pointer flex-shrink-0"
+                          >
+                            🔄 SINCRONIZAR SAIPOS AGORA
+                          </button>
                         </div>
 
-                        <h3 className="font-bold text-stone-800 mb-6 mt-8">Preços de Milkshake</h3>
-                         <div className="grid grid-cols-2 gap-4">
-                           {['300', '400', '500'].map(id => (
-                             <div key={id} className="space-y-1">
-                                <label className="text-[10px] font-bold text-stone-400 uppercase tracking-widest">{id}ml</label>
-                                <input 
-                                  type="number"
-                                  className="w-full p-3 bg-stone-50 rounded-xl outline-none"
-                                  value={settings?.milkshake?.[id] || ''}
-                                  onChange={e => setSettings({...settings, milkshake: {...settings?.milkshake, [id]: parseFloat(e.target.value)}})}
-                                />
-                             </div>
-                           ))}
+                        <div className="mb-4">
+                          <h3 className="font-bold text-stone-800">Preços e Pausa — Açaí no Copo</h3>
+                          <p className="text-xs text-stone-400">Clique em ATIVO/PAUSADO para ocultar ou reativar um tamanho na hora</p>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                           {[
+                             { id: '300', label: 'Copo 300ml' },
+                             { id: '400', label: 'Copo 400ml' },
+                             { id: '500', label: 'Copo 500ml' },
+                             { id: '700', label: 'Copo 700ml' }
+                           ].map(({ id, label }) => {
+                             const isPaused = (settings?.acaiDisabledSizes || []).includes(id);
+                             return (
+                               <div key={id} className={`p-4 rounded-2xl border-2 transition-all ${isPaused ? 'bg-red-50/40 border-red-200' : 'bg-stone-50 border-stone-100'}`}>
+                                 <div className="flex items-center justify-between mb-2">
+                                   <label className="text-xs font-bold text-stone-700 uppercase tracking-wider">{label}</label>
+                                   <button
+                                     type="button"
+                                     onClick={async () => {
+                                       const prev = settings?.acaiDisabledSizes || [];
+                                       const next = isPaused ? prev.filter(s => s !== id) : [...prev, id];
+                                       setSettings({ ...settings, acaiDisabledSizes: next });
+                                       try {
+                                         await axios.put('/api/settings', { acaiDisabledSizes: next }, {
+                                           headers: { Authorization: `Bearer ${localStorage.getItem('amarena_admin_token')}` }
+                                         });
+                                         showToast(isPaused ? `${label} ativado!` : `${label} pausado!`);
+                                       } catch {
+                                         showToast('Clique em Salvar Configurações abaixo para confirmar.');
+                                       }
+                                     }}
+                                     className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest cursor-pointer transition-all ${
+                                       isPaused ? 'bg-red-500 text-white' : 'bg-amarena-green text-white'
+                                     }`}
+                                   >
+                                     {isPaused ? 'PAUSADO' : 'ATIVO'}
+                                   </button>
+                                 </div>
+                                 <input 
+                                   type="number"
+                                   step="0.10"
+                                   className="w-full p-3 bg-white rounded-xl border border-stone-200 outline-none font-bold text-stone-800"
+                                   value={settings?.acai?.[id] ?? ''}
+                                   onChange={e => setSettings({...settings, acai: {...settings?.acai, [id]: parseFloat(e.target.value)}})}
+                                 />
+                               </div>
+                             );
+                           })}
+                        </div>
+
+                        <h3 className="font-bold text-stone-800 mb-4 mt-8">Preços e Pausa — Açaí na Tigela</h3>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                           {[
+                             { id: 'M500', label: 'Tigela 500ml (M)' },
+                             { id: 'G800', label: 'Tigela 800ml (G)' }
+                           ].map(({ id, label }) => {
+                             const isPaused = (settings?.acaiDisabledSizes || []).includes(id);
+                             return (
+                               <div key={id} className={`p-4 rounded-2xl border-2 transition-all ${isPaused ? 'bg-red-50/40 border-red-200' : 'bg-stone-50 border-stone-100'}`}>
+                                 <div className="flex items-center justify-between mb-2">
+                                   <label className="text-xs font-bold text-stone-700 uppercase tracking-wider">{label}</label>
+                                   <button
+                                     type="button"
+                                     onClick={async () => {
+                                       const prev = settings?.acaiDisabledSizes || [];
+                                       const next = isPaused ? prev.filter(s => s !== id) : [...prev, id];
+                                       setSettings({ ...settings, acaiDisabledSizes: next });
+                                       try {
+                                         await axios.put('/api/settings', { acaiDisabledSizes: next }, {
+                                           headers: { Authorization: `Bearer ${localStorage.getItem('amarena_admin_token')}` }
+                                         });
+                                         showToast(isPaused ? `${label} ativada!` : `${label} pausada!`);
+                                       } catch {
+                                         showToast('Clique em Salvar Configurações abaixo para confirmar.');
+                                       }
+                                     }}
+                                     className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest cursor-pointer transition-all ${
+                                       isPaused ? 'bg-red-500 text-white' : 'bg-amarena-green text-white'
+                                     }`}
+                                   >
+                                     {isPaused ? 'PAUSADO' : 'ATIVO'}
+                                   </button>
+                                 </div>
+                                 <input 
+                                   type="number"
+                                   step="0.10"
+                                   className="w-full p-3 bg-white rounded-xl border border-stone-200 outline-none font-bold text-stone-800"
+                                   value={settings?.acai?.[id] ?? ''}
+                                   onChange={e => setSettings({...settings, acai: {...settings?.acai, [id]: parseFloat(e.target.value)}})}
+                                 />
+                               </div>
+                             );
+                           })}
+                        </div>
+
+                        <h3 className="font-bold text-stone-800 mb-4 mt-8">Preços e Pausa — Milkshake</h3>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                           {[
+                             { id: '300', label: 'Milkshake 300ml' },
+                             { id: '400', label: 'Milkshake 400ml' },
+                             { id: '500', label: 'Milkshake 500ml' },
+                             { id: '700', label: 'Milkshake 700ml' }
+                           ].map(({ id, label }) => {
+                             const isPaused = (settings?.milkshakeDisabledSizes || []).includes(id);
+                             return (
+                               <div key={id} className={`p-4 rounded-2xl border-2 transition-all ${isPaused ? 'bg-red-50/40 border-red-200' : 'bg-stone-50 border-stone-100'}`}>
+                                 <div className="flex items-center justify-between mb-2">
+                                   <label className="text-xs font-bold text-stone-700 uppercase tracking-wider">{label}</label>
+                                   <button
+                                     type="button"
+                                     onClick={async () => {
+                                       const prev = settings?.milkshakeDisabledSizes || [];
+                                       const next = isPaused ? prev.filter(s => s !== id) : [...prev, id];
+                                       setSettings({ ...settings, milkshakeDisabledSizes: next });
+                                       try {
+                                         await axios.put('/api/settings', { milkshakeDisabledSizes: next }, {
+                                           headers: { Authorization: `Bearer ${localStorage.getItem('amarena_admin_token')}` }
+                                         });
+                                         showToast(isPaused ? `${label} ativado!` : `${label} pausado!`);
+                                       } catch {
+                                         showToast('Clique em Salvar Configurações abaixo para confirmar.');
+                                       }
+                                     }}
+                                     className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest cursor-pointer transition-all ${
+                                       isPaused ? 'bg-red-500 text-white' : 'bg-amarena-green text-white'
+                                     }`}
+                                   >
+                                     {isPaused ? 'PAUSADO' : 'ATIVO'}
+                                   </button>
+                                 </div>
+                                 <input 
+                                   type="number"
+                                   step="0.10"
+                                   className="w-full p-3 bg-white rounded-xl border border-stone-200 outline-none font-bold text-stone-800"
+                                   value={settings?.milkshake?.[id] ?? ''}
+                                   onChange={e => setSettings({...settings, milkshake: {...settings?.milkshake, [id]: parseFloat(e.target.value)}})}
+                                 />
+                               </div>
+                             );
+                           })}
                         </div>
 
                         <h3 className="font-bold text-stone-800 mb-6 mt-8">Preços de Pote Personalizado</h3>
@@ -2908,10 +3598,10 @@ export default function App() {
                             onChange={e => setSettings({...settings, deliveryFee: parseFloat(e.target.value)})}
                           />
                         </div>
-                        <div className="space-y-6">
+                        <div className="space-y-6 mt-8">
                           {(['acai', 'milkshake'] as const).map(cat => (
                             <div key={cat}>
-                              <label className="text-xs font-bold text-stone-500 uppercase">{cat === 'acai' ? 'Açaí' : 'Milkshake'}</label>
+                              <label className="text-xs font-bold text-stone-500 uppercase">{cat === 'acai' ? 'Adicionais Pagos no Açaí' : 'Adicionais no Milkshake'}</label>
                               <div className="mt-2 text-sm text-stone-600 bg-stone-50 p-4 rounded-xl">
                                 Selecione os adicionais:
                                 <div className="grid grid-cols-2 gap-2 mt-2">
@@ -2935,6 +3625,148 @@ export default function App() {
                               </div>
                             </div>
                           ))}
+                        </div>
+
+                        {/* Gerenciar Opções Gratuitas de Açaí (Laranjas e Verdes) */}
+                        <div className="border-t border-stone-200 pt-8 mt-8">
+                          <h3 className="font-bold text-stone-800 text-lg mb-2">
+                            Opções Gratuitas do Açaí (Laranjas e Verdes)
+                          </h3>
+                          <p className="text-xs text-stone-500 mb-6">
+                            Gerencie os acompanhamentos Laranjas e Verdes. Adicione novas opções ou clique no "X" para remover qualquer item.
+                          </p>
+
+                          <div className="space-y-6">
+                            {/* Opções Laranjas */}
+                            <div className="p-5 bg-amarena-orange/5 border border-amarena-orange/20 rounded-2xl">
+                              <h4 className="font-bold text-amarena-orange text-sm uppercase tracking-wider mb-2 flex items-center justify-between">
+                                <span>Opções Laranjas</span>
+                                <span className="text-xs text-stone-500 font-normal">({acaiOptions.laranjas.length} itens)</span>
+                              </h4>
+
+                              <div className="flex gap-2 mb-4">
+                                <input
+                                  type="text"
+                                  placeholder="Nova opção laranja..."
+                                  value={newLaranjaInput}
+                                  onChange={e => setNewLaranjaInput(e.target.value)}
+                                  onKeyDown={e => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      const val = newLaranjaInput.trim();
+                                      if (val && !acaiOptions.laranjas.includes(val)) {
+                                        const updated = [...acaiOptions.laranjas, val];
+                                        setSettings({ ...settings, acaiLaranjas: updated });
+                                        setNewLaranjaInput('');
+                                      }
+                                    }
+                                  }}
+                                  className="flex-1 p-3 bg-white border border-stone-200 rounded-xl text-sm outline-none focus:border-amarena-orange"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const val = newLaranjaInput.trim();
+                                    if (val && !acaiOptions.laranjas.includes(val)) {
+                                      const updated = [...acaiOptions.laranjas, val];
+                                      setSettings({ ...settings, acaiLaranjas: updated });
+                                      setNewLaranjaInput('');
+                                    }
+                                  }}
+                                  className="px-5 py-3 bg-amarena-orange text-white rounded-xl font-bold text-xs uppercase hover:brightness-110 transition-all flex items-center gap-1"
+                                >
+                                  <Plus size={16} /> Adicionar
+                                </button>
+                              </div>
+
+                              <div className="flex flex-wrap gap-2 max-h-56 overflow-y-auto p-1">
+                                {acaiOptions.laranjas.map(item => (
+                                  <span
+                                    key={item}
+                                    className="inline-flex items-center gap-2 px-3 py-1.5 bg-white border border-amarena-orange/30 text-amarena-orange font-bold text-xs rounded-xl shadow-xs"
+                                  >
+                                    {item}
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const updated = acaiOptions.laranjas.filter(i => i !== item);
+                                        setSettings({ ...settings, acaiLaranjas: updated });
+                                      }}
+                                      className="text-stone-400 hover:text-red-500 p-0.5 rounded-full hover:bg-stone-100 transition-colors"
+                                      title="Remover opção"
+                                    >
+                                      <X size={14} />
+                                    </button>
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+
+                            {/* Opções Verdes */}
+                            <div className="p-5 bg-amarena-green/5 border border-amarena-green/20 rounded-2xl">
+                              <h4 className="font-bold text-amarena-green text-sm uppercase tracking-wider mb-2 flex items-center justify-between">
+                                <span>Opções Verdes</span>
+                                <span className="text-xs text-stone-500 font-normal">({acaiOptions.verdes.length} itens)</span>
+                              </h4>
+
+                              <div className="flex gap-2 mb-4">
+                                <input
+                                  type="text"
+                                  placeholder="Nova opção verde..."
+                                  value={newVerdeInput}
+                                  onChange={e => setNewVerdeInput(e.target.value)}
+                                  onKeyDown={e => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      const val = newVerdeInput.trim();
+                                      if (val && !acaiOptions.verdes.includes(val)) {
+                                        const updated = [...acaiOptions.verdes, val];
+                                        setSettings({ ...settings, acaiVerdes: updated });
+                                        setNewVerdeInput('');
+                                      }
+                                    }
+                                  }}
+                                  className="flex-1 p-3 bg-white border border-stone-200 rounded-xl text-sm outline-none focus:border-amarena-green"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const val = newVerdeInput.trim();
+                                    if (val && !acaiOptions.verdes.includes(val)) {
+                                      const updated = [...acaiOptions.verdes, val];
+                                      setSettings({ ...settings, acaiVerdes: updated });
+                                      setNewVerdeInput('');
+                                    }
+                                  }}
+                                  className="px-5 py-3 bg-amarena-green text-white rounded-xl font-bold text-xs uppercase hover:brightness-110 transition-all flex items-center gap-1"
+                                >
+                                  <Plus size={16} /> Adicionar
+                                </button>
+                              </div>
+
+                              <div className="flex flex-wrap gap-2 max-h-56 overflow-y-auto p-1">
+                                {acaiOptions.verdes.map(item => (
+                                  <span
+                                    key={item}
+                                    className="inline-flex items-center gap-2 px-3 py-1.5 bg-white border border-amarena-green/30 text-amarena-green font-bold text-xs rounded-xl shadow-xs"
+                                  >
+                                    {item}
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const updated = acaiOptions.verdes.filter(i => i !== item);
+                                        setSettings({ ...settings, acaiVerdes: updated });
+                                      }}
+                                      className="text-stone-400 hover:text-red-500 p-0.5 rounded-full hover:bg-stone-100 transition-colors"
+                                      title="Remover opção"
+                                    >
+                                      <X size={14} />
+                                    </button>
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
                         </div>
                         <button 
                           onClick={async () => {
@@ -2961,10 +3793,22 @@ export default function App() {
                   <div className="animate-in fade-in slide-in-from-right-4 duration-500">
                     <h2 className="text-3xl font-display font-bold text-stone-800 mb-8 uppercase tracking-tight">Gerenciar Produtos</h2>
                     <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-                       <div className="lg:col-span-3 bg-white p-6 rounded-[32px] shadow-sm border border-stone-100 h-fit sticky top-6">
-                          <h3 className="text-xl font-bold mb-6 flex items-center gap-2">
-                             {editingProduct?.id ? <Edit size={20} className="text-amarena-red" /> : <Package size={20} className="text-amarena-red" />}
-                             {editingProduct?.id ? 'Editar Produto' : 'Novo Produto'}
+                       <div
+                         ref={productFormRef}
+                         className={`lg:col-span-4 bg-white p-6 rounded-[32px] shadow-sm border-2 h-fit sticky top-6 transition-all ${
+                           editingProduct?.id ? 'border-amarena-red ring-4 ring-amarena-red/10' : 'border-stone-100'
+                         }`}
+                       >
+                          <h3 className="text-xl font-bold mb-6 flex items-center justify-between gap-2">
+                             <span className="flex items-center gap-2">
+                               {editingProduct?.id ? <Edit size={20} className="text-amarena-red" /> : <Package size={20} className="text-amarena-red" />}
+                               {editingProduct?.id ? 'Editar Produto' : 'Novo Produto'}
+                             </span>
+                             {editingProduct?.id && (
+                               <span className="text-[10px] font-black uppercase bg-red-50 text-amarena-red px-2.5 py-1 rounded-full">
+                                 Editando
+                               </span>
+                             )}
                           </h3>
                           <form onSubmit={handleProductSubmit} className="space-y-4">
                             <div className="space-y-1">
@@ -3022,8 +3866,8 @@ export default function App() {
                                     type="number" 
                                     step="0.01"
                                     placeholder="0,00" 
-                                    value={editingProduct?.price || ''}
-                                    onChange={e => setEditingProduct(prev => ({ ...prev, price: parseFloat(e.target.value) }))}
+                                    value={editingProduct?.price !== undefined && !Number.isNaN(editingProduct.price) ? editingProduct.price : ''}
+                                    onChange={e => setEditingProduct(prev => ({ ...prev, price: e.target.value === '' ? undefined : parseFloat(e.target.value) }))}
                                     className="w-full p-4 bg-stone-50 rounded-2xl outline-none focus:ring-2 focus:ring-primary/20 transition-all font-medium" 
                                     required
                                   />
@@ -3108,7 +3952,7 @@ export default function App() {
                           </form>
                        </div>
 
-                       <div className="lg:col-span-9 space-y-4">
+                       <div className="lg:col-span-8 space-y-4">
                           <div className="bg-white rounded-[32px] border border-stone-100 overflow-x-auto shadow-sm">
                              <table className="w-full text-left">
                                 <thead className="bg-stone-50 border-b border-stone-100 text-[10px] font-bold text-stone-400 uppercase tracking-widest">
@@ -3158,31 +4002,35 @@ export default function App() {
                                           <td className="px-6 py-4 font-bold text-stone-700">R$ {p.price.toFixed(2)}</td>
                                            <td className="px-6 py-4">
                                               <button 
-                                                onClick={() => {
-                                                  const activeState = !(p.active ?? true);
-                                                  const token = localStorage.getItem('amarena_admin_token');
-                                                  axios.put(`/api/products/${p.id}`, { ...p, active: activeState }, {
-                                                    headers: { Authorization: `Bearer ${token}` }
-                                                  }).then(fetchProducts);
-                                                }}
-                                                className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider transition-all border shadow-sm ${ (p.active ?? true) ? 'bg-green-50 text-amarena-green border-green-100 hover:bg-green-100' : 'bg-red-50 text-red-500 border-red-100 hover:bg-red-100' }`}
+                                                type="button"
+                                                onClick={() => toggleProductActive(p)}
+                                                title="Clique para alternar entre Disponível e Indisponível"
+                                                className={`px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider transition-all border shadow-sm cursor-pointer active:scale-95 ${ (p.active ?? true) ? 'bg-green-50 text-amarena-green border-green-200 hover:bg-green-100' : 'bg-red-50 text-red-500 border-red-200 hover:bg-red-100' }`}
                                               >
                                                 { (p.active ?? true) ? 'Disponível' : 'Indisponível' }
                                               </button>
                                            </td>
                                           <td className="px-4 py-4 text-right whitespace-nowrap">
-                                             <div className="flex justify-end gap-1 transition-opacity">
+                                             <div className="flex justify-end gap-1.5">
                                                 <button 
-                                                  onClick={() => setEditingProduct(p)}
-                                                  className="w-8 h-8 flex items-center justify-center bg-stone-100 text-stone-500 hover:text-amarena-green hover:bg-green-50 rounded-lg transition-all shadow-sm"
+                                                  type="button"
+                                                  onClick={() => startEditingProduct(p)}
+                                                  title="Editar produto"
+                                                  className={`w-9 h-9 flex items-center justify-center rounded-xl transition-all shadow-sm cursor-pointer ${
+                                                    editingProduct?.id === (p.id || (p as any)._id)
+                                                      ? 'bg-amarena-green text-white'
+                                                      : 'bg-stone-100 text-stone-600 hover:text-amarena-green hover:bg-green-50'
+                                                  }`}
                                                 >
-                                                  <Edit size={14} />
+                                                  <Edit size={15} />
                                                 </button>
                                                 <button 
-                                                  onClick={() => handleDeleteProduct(p.id)}
-                                                  className="w-8 h-8 flex items-center justify-center bg-stone-100 text-stone-500 hover:text-red-500 hover:bg-red-50 rounded-lg transition-all shadow-sm"
+                                                  type="button"
+                                                  onClick={() => handleDeleteProduct(p)}
+                                                  title="Excluir produto"
+                                                  className="w-9 h-9 flex items-center justify-center bg-stone-100 text-stone-600 hover:text-red-500 hover:bg-red-50 rounded-xl transition-all shadow-sm cursor-pointer"
                                                 >
-                                                  <Trash2 size={14} />
+                                                  <Trash2 size={15} />
                                                 </button>
                                              </div>
                                           </td>
@@ -3221,8 +4069,8 @@ export default function App() {
 
           try {
             setLoading(true);
-            if (settings?.isStoreOpen === false) {
-              alert("Desculpe, a loja fechou enquanto você montava seu pedido.");
+            if (!isStoreOpen) {
+              alert("Desculpe, o delivery está fechado no momento. Nosso horário de funcionamento é das 12h às 21h.");
               setLoading(false);
               return;
             }
@@ -3232,6 +4080,7 @@ export default function App() {
               total: total,
               deliveryFee: deliveryFee,
               paymentMethod: method,
+              changeFor: changeFor ? parseFloat(changeFor.replace(',', '.')) : 0,
               clientInfo: {
                 name: clientName,
                 phone: clientPhone,
@@ -3253,22 +4102,6 @@ export default function App() {
           }
         };
 
-        const handleCardPayment = async () => {
-          try {
-            setLoading(true);
-            const res = await axios.post('/api/payment/create-preference', {
-              items: cart,
-              external_reference: `Order_${Date.now()}`
-            });
-            window.location.href = res.data.init_point;
-          } catch {
-            console.error("Payment error");
-            alert("Erro ao iniciar pagamento.");
-          } finally {
-            setLoading(false);
-          }
-        };
-
         return (
           <div className="px-6 py-10 animate-in fade-in zoom-in-95 duration-500 no-print">
             <div className="flex justify-between items-center mb-8">
@@ -3284,9 +4117,29 @@ export default function App() {
                  <input type="text" placeholder="Nome Completo" value={clientName} onChange={e => setClientName(e.target.value)} className="w-full p-4 bg-stone-50 rounded-2xl border border-stone-100 outline-none" />
                  <input type="tel" placeholder="Telefone (Obrigatório)" value={clientPhone} onChange={e => setClientPhone(e.target.value)} className="w-full p-4 bg-stone-50 rounded-2xl border border-stone-100 outline-none" required />
                  
-                 <div className="flex gap-2">
-                    <button onClick={() => setDeliveryType('delivery')} className={`flex-1 p-3 rounded-2xl font-bold ${deliveryType === 'delivery' ? 'bg-primary text-white' : 'bg-stone-100 text-stone-500'}`}>Entrega</button>
-                    <button onClick={() => setDeliveryType('pickup')} className={`flex-1 p-3 rounded-2xl font-bold ${deliveryType === 'pickup' ? 'bg-primary text-white' : 'bg-stone-100 text-stone-500'}`}>Retirar</button>
+                 <div className="grid grid-cols-2 gap-3 mb-2">
+                    <button 
+                      onClick={() => setDeliveryType('delivery')} 
+                      className={`flex flex-col items-center justify-center p-5 rounded-[24px] font-bold border-2 transition-all ${
+                        deliveryType === 'delivery' 
+                        ? 'bg-primary/10 border-primary text-primary shadow-sm' 
+                        : 'bg-white border-stone-200 text-stone-400 hover:border-primary/30'
+                      }`}
+                    >
+                      <Truck size={28} className="mb-2" />
+                      <span className="text-sm tracking-wide uppercase">Entrega</span>
+                    </button>
+                    <button 
+                      onClick={() => setDeliveryType('pickup')} 
+                      className={`flex flex-col items-center justify-center p-5 rounded-[24px] font-bold border-2 transition-all ${
+                        deliveryType === 'pickup' 
+                        ? 'bg-primary/10 border-primary text-primary shadow-sm' 
+                        : 'bg-white border-stone-200 text-stone-400 hover:border-primary/30'
+                      }`}
+                    >
+                      <MapPin size={28} className="mb-2" />
+                      <span className="text-sm tracking-wide uppercase">Retirada</span>
+                    </button>
                  </div>
                  
                  {deliveryType === 'delivery' && (
@@ -3343,69 +4196,155 @@ export default function App() {
               </div>
             </div>
 
-            <h3 className="text-xl font-display font-bold text-stone-800 mb-4 px-2">Pagamento</h3>
+            <h3 className="text-xl font-display font-bold text-stone-800 mb-4 px-2">Forma de Pagamento</h3>
             <div className="space-y-3">
+              {/* Opção 1: Cartão na Entrega (Levar Maquininha) */}
               <button 
-                onClick={() => setPaymentMethod('card')}
-                className={`w-full p-6 rounded-3xl border-2 transition-all flex items-center gap-4 ${paymentMethod === 'card' ? 'border-primary bg-primary/5' : 'border-stone-100 bg-white'}`}
+                type="button"
+                onClick={() => setPaymentMethod('card_delivery')}
+                className={`w-full p-5 rounded-3xl border-2 transition-all flex items-center justify-between cursor-pointer ${paymentMethod === 'card_delivery' ? 'border-amarena-green bg-amarena-green/5 shadow-sm' : 'border-stone-100 bg-white hover:border-stone-200'}`}
               >
-                <div className={`p-3 rounded-2xl ${paymentMethod === 'card' ? 'bg-primary text-white' : 'bg-stone-100 text-stone-400'}`}>
-                  <CreditCard size={24} />
+                <div className="flex items-center gap-4">
+                  <div className={`p-3 rounded-2xl ${paymentMethod === 'card_delivery' ? 'bg-amarena-green text-white' : 'bg-stone-100 text-stone-500'}`}>
+                    <CreditCard size={24} />
+                  </div>
+                  <div className="text-left">
+                    <p className="font-bold text-stone-800 text-base">Cartão de Crédito ou Débito</p>
+                    <p className="text-xs text-amarena-green font-semibold">💳 O motoboy leva a maquininha</p>
+                  </div>
                 </div>
-                <div className="text-left">
-                  <p className="font-bold text-stone-800">Cartão de Crédito</p>
-                  <p className="text-xs text-stone-400">Via Mercado Pago</p>
+                <div className={`w-6 h-6 rounded-full border-2 flex items-center justify-center ${paymentMethod === 'card_delivery' ? 'border-amarena-green bg-amarena-green text-white' : 'border-stone-300'}`}>
+                  {paymentMethod === 'card_delivery' && <Check size={14} strokeWidth={3} />}
                 </div>
               </button>
 
+              {/* Opção 2: PIX com Chave CNPJ */}
               <button 
+                type="button"
                 onClick={() => setPaymentMethod('pix')}
-                className={`w-full p-6 rounded-3xl border-2 transition-all flex items-center gap-4 ${paymentMethod === 'pix' ? 'border-secondary bg-secondary/5' : 'border-stone-100 bg-white'}`}
+                className={`w-full p-5 rounded-3xl border-2 transition-all flex items-center justify-between cursor-pointer ${paymentMethod === 'pix' ? 'border-primary bg-primary/5 shadow-sm' : 'border-stone-100 bg-white hover:border-stone-200'}`}
               >
-                <div className={`p-3 rounded-2xl ${paymentMethod === 'pix' ? 'bg-secondary text-white' : 'bg-stone-100 text-stone-400'}`}>
-                  <QrCode size={24} />
+                <div className="flex items-center gap-4">
+                  <div className={`p-3 rounded-2xl ${paymentMethod === 'pix' ? 'bg-primary text-white' : 'bg-stone-100 text-stone-500'}`}>
+                    <QrCode size={24} />
+                  </div>
+                  <div className="text-left">
+                    <p className="font-bold text-stone-800 text-base">PIX (Chave CNPJ)</p>
+                    <p className="text-xs text-stone-400">Transferência rápida no app do seu banco</p>
+                  </div>
                 </div>
-                <div className="text-left">
-                  <p className="font-bold text-stone-800">PIX (Chave CNPJ)</p>
-                  <p className="text-xs text-stone-400">Transferência Manual</p>
+                <div className={`w-6 h-6 rounded-full border-2 flex items-center justify-center ${paymentMethod === 'pix' ? 'border-primary bg-primary text-white' : 'border-stone-300'}`}>
+                  {paymentMethod === 'pix' && <Check size={14} strokeWidth={3} />}
                 </div>
               </button>
 
+              {/* Opção 3: Dinheiro na Entrega */}
               <button 
-                onClick={() => setPaymentMethod('delivery_payment')}
-                className={`w-full p-6 rounded-3xl border-2 transition-all flex items-center gap-4 ${paymentMethod === 'delivery_payment' ? 'border-amarena-green bg-amarena-green/5' : 'border-stone-100 bg-white'}`}
+                type="button"
+                onClick={() => setPaymentMethod('cash')}
+                className={`w-full p-5 rounded-3xl border-2 transition-all flex items-center justify-between cursor-pointer ${paymentMethod === 'cash' ? 'border-amber-600 bg-amber-50/50 shadow-sm' : 'border-stone-100 bg-white hover:border-stone-200'}`}
               >
-                <div className={`p-3 rounded-2xl ${paymentMethod === 'delivery_payment' ? 'bg-amarena-green text-white' : 'bg-stone-100 text-stone-400'}`}>
-                  <CreditCard size={24} />
+                <div className="flex items-center gap-4">
+                  <div className={`p-3 rounded-2xl ${paymentMethod === 'cash' ? 'bg-amber-600 text-white' : 'bg-stone-100 text-stone-500'}`}>
+                    <Banknote size={24} />
+                  </div>
+                  <div className="text-left">
+                    <p className="font-bold text-stone-800 text-base">Dinheiro na Entrega</p>
+                    <p className="text-xs text-stone-400">Pague diretamente ao entregador</p>
+                  </div>
                 </div>
-                <div className="text-left">
-                  <p className="font-bold text-stone-800">Pagar na Entrega</p>
-                  <p className="text-xs text-stone-400">Cartão ou Dinheiro</p>
+                <div className={`w-6 h-6 rounded-full border-2 flex items-center justify-center ${paymentMethod === 'cash' ? 'border-amber-600 bg-amber-600 text-white' : 'border-stone-300'}`}>
+                  {paymentMethod === 'cash' && <Check size={14} strokeWidth={3} />}
                 </div>
               </button>
             </div>
 
-            <div className="mt-8">
-              {paymentMethod === 'pix' && (
-                <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="bg-white rounded-3xl p-6 border-2 border-secondary/20 mb-6 text-center">
-                  <p className="text-stone-500 text-sm mb-3 font-medium">Chave PIX CNPJ:</p>
-                  <div className="bg-stone-50 p-4 rounded-2xl font-mono font-bold text-stone-800 break-all mb-4 flex justify-between items-center text-xs">
-                    {pixKey}
-                    <button onClick={() => { navigator.clipboard.writeText(pixKey); setPixCopied(true); setTimeout(()=>setPixCopied(false), 2000); }} className="text-secondary p-2">
-                      {pixCopied ? <Check size={18} /> : <Copy size={18} />}
-                    </button>
+            <div className="mt-6">
+              {paymentMethod === 'card_delivery' && (
+                <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
+                  <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 text-emerald-900 text-sm flex items-start gap-3">
+                    <CreditCard className="text-emerald-700 flex-shrink-0 mt-0.5" size={20} />
+                    <div>
+                      <p className="font-bold">Pagamento na Entrega</p>
+                      <p className="text-xs text-emerald-700 mt-0.5">
+                        O entregador levará a maquininha até você. Aceitamos Débito, Crédito e aproximação de todas as bandeiras.
+                      </p>
+                    </div>
                   </div>
-                  <p className="text-[10px] text-stone-400 leading-tight">Ao clicar em confirmar, seu pedido será enviado para nossa cozinha. O pagamento deve ser feito agora.</p>
-                  <Button variant="secondary" loading={loading} className="w-full mt-6 py-4 text-lg" onClick={() => finishOrder('PIX Manual')}>Enviar Pedido via PIX</Button>
+                  <Button 
+                    variant="secondary" 
+                    loading={loading} 
+                    className="w-full py-5 text-xl shadow-xl shadow-amarena-green/20 bg-amarena-green text-white font-bold rounded-2xl cursor-pointer" 
+                    onClick={() => finishOrder('Cartão (Levar Maquininha)')}
+                  >
+                    Confirmar Pedido (Levar Maquininha)
+                  </Button>
                 </motion.div>
               )}
 
-              {paymentMethod === 'card' && (
-                <Button loading={loading} onClick={handleCardPayment} className="w-full py-5 text-xl shadow-xl shadow-primary/20">Finalizar com Cartão</Button>
+              {paymentMethod === 'pix' && (
+                <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
+                  <div className="bg-white rounded-3xl p-6 border-2 border-primary/20 text-center shadow-sm">
+                    <p className="text-xs uppercase tracking-wider font-bold text-stone-400 mb-1">Chave PIX Oficial (CNPJ)</p>
+                    <div 
+                      onClick={() => { 
+                        navigator.clipboard.writeText("45.057.040/0001-08"); 
+                        setPixCopied(true); 
+                        setTimeout(() => setPixCopied(false), 2500); 
+                      }}
+                      className="bg-primary/10 border-2 border-primary/30 p-4 rounded-2xl font-mono font-bold text-stone-800 flex justify-between items-center cursor-pointer hover:bg-primary/15 transition-colors mb-3"
+                    >
+                      <div className="text-left">
+                        <span className="text-base sm:text-lg font-black text-primary block">45.057.040/0001-08</span>
+                        <span className="text-xs text-stone-500 font-sans block">Amarena Sorvetes • J & E Sorveterias Ltda.</span>
+                      </div>
+                      <button type="button" className="bg-amarena-red text-white px-3.5 py-2.5 rounded-xl ml-2 flex-shrink-0 shadow-sm cursor-pointer flex items-center gap-1.5 font-sans text-xs font-bold">
+                        {pixCopied ? <><Check size={16} /> Copiado</> : <><Copy size={16} /> Copiar</>}
+                      </button>
+                    </div>
+                    {pixCopied && (
+                      <p className="text-primary text-xs font-bold animate-bounce mb-2">✓ Chave CNPJ copiada com sucesso!</p>
+                    )}
+                    <div className="text-left bg-stone-50 p-3.5 rounded-xl border border-stone-200 text-xs text-stone-600 space-y-1">
+                      <p><strong>1.</strong> Copie a chave CNPJ acima e faça a transferência no seu banco.</p>
+                      <p><strong>2.</strong> Valor total: <strong className="text-primary text-sm">R$ {total.toFixed(2)}</strong></p>
+                      <p><strong>3.</strong> Clique em <strong>Confirmar Pedido</strong> abaixo e apresente o comprovante ao entregador.</p>
+                    </div>
+                  </div>
+                  <Button 
+                    variant="primary" 
+                    loading={loading} 
+                    className="w-full py-5 text-xl shadow-xl shadow-primary/20 bg-primary text-white font-bold rounded-2xl cursor-pointer" 
+                    onClick={() => finishOrder('PIX (Chave CNPJ)')}
+                  >
+                    Confirmar Pedido com PIX
+                  </Button>
+                </motion.div>
               )}
 
-              {paymentMethod === 'delivery_payment' && (
-                <Button variant="secondary" loading={loading} className="w-full py-5 text-xl shadow-xl shadow-amarena-green/20 bg-amarena-green" onClick={() => finishOrder('Pagar na Entrega')}>Finalizar Pedido</Button>
+              {paymentMethod === 'cash' && (
+                <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
+                  <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-amber-900 text-sm">
+                    <p className="font-bold mb-2">Precisa de troco?</p>
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-stone-500">R$</span>
+                      <input 
+                        type="text" 
+                        placeholder="Ex: 50,00 (ou deixe em branco se não precisar)" 
+                        value={changeFor} 
+                        onChange={e => setChangeFor(e.target.value)} 
+                        className="w-full p-3 bg-white rounded-xl border border-amber-300 outline-none text-sm font-medium"
+                      />
+                    </div>
+                  </div>
+                  <Button 
+                    loading={loading} 
+                    className="w-full py-5 text-xl shadow-xl shadow-amber-600/20 bg-amber-600 text-white font-bold rounded-2xl cursor-pointer" 
+                    onClick={() => finishOrder(changeFor ? `Dinheiro (Troco para R$ ${changeFor})` : 'Dinheiro')}
+                  >
+                    Confirmar Pedido em Dinheiro
+                  </Button>
+                </motion.div>
               )}
             </div>
           </div>
@@ -3515,7 +4454,7 @@ export default function App() {
       {/* Dynamic Animated Background Moved inside container */}
       
       {/* Actual App Container */}
-      <div className={`w-full ${currentScreen === 'admin' ? 'h-screen' : 'max-w-2xl min-h-screen relative'} bg-white/15 backdrop-blur-[2px] shadow-premium relative overflow-x-hidden transition-all duration-500 border-x border-amarena/10 z-10 no-print`}>
+      <div className={`w-full ${currentScreen === 'admin' ? 'h-screen' : 'max-w-4xl min-h-screen relative'} bg-white/15 backdrop-blur-[2px] shadow-premium relative overflow-x-hidden transition-all duration-500 border-x border-amarena/10 z-10 no-print`}>
         <AnimatedBackground />
         <AnimatePresence mode="wait">
           <motion.div
@@ -3563,7 +4502,7 @@ export default function App() {
             initial={{ opacity: 0, y: 50 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 50 }}
-            className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[40] bg-stone-900/90 backdrop-blur-md text-white px-6 py-4 rounded-[24px] shadow-2xl flex items-center gap-3 font-bold pointer-events-none border border-white/10"
+            className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[999999] bg-stone-900/90 backdrop-blur-md text-white px-6 py-4 rounded-[24px] shadow-2xl flex items-center gap-3 font-bold pointer-events-none border border-white/10"
           >
             <div className="bg-amarena-green p-1.5 rounded-lg text-white">
               <ShoppingCart size={18} />
@@ -3592,7 +4531,7 @@ export default function App() {
               initial={{ scale: 0.9, y: 20 }}
               animate={{ scale: 1, y: 0 }}
               exit={{ scale: 0.9, y: 20 }}
-              className="bg-stone-900 rounded-[32px] overflow-hidden w-full max-w-lg shadow-2xl flex flex-col max-h-[90vh]"
+              className="bg-stone-900 rounded-[32px] overflow-hidden w-full max-w-3xl shadow-2xl flex flex-col max-h-[90vh]"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="relative w-full overflow-hidden bg-stone-800 flex items-center justify-center flex-1">
@@ -3615,7 +4554,230 @@ export default function App() {
             </motion.div>
           </motion.div>
         )}
+        
+        {/* Fullscreen Image Modal */}
+        {selectedImage && (
+          <motion.div 
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setSelectedImage(null)}
+            className="fixed inset-0 z-[200] bg-black/90 backdrop-blur-md flex items-center justify-center p-4 cursor-zoom-out"
+          >
+            <button 
+              onClick={() => setSelectedImage(null)}
+              className="absolute top-6 right-6 p-4 bg-white/10 hover:bg-white/20 text-white rounded-full transition-colors backdrop-blur-md"
+            >
+              <X size={32} />
+            </button>
+            <motion.img 
+              initial={{ scale: 0.9 }}
+              animate={{ scale: 1 }}
+              exit={{ scale: 0.9 }}
+              src={selectedImage.src}
+              alt={selectedImage.alt}
+              className="w-auto h-auto max-w-[95vw] max-h-[90vh] object-contain rounded-2xl shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            />
+          </motion.div>
+        )}
       </AnimatePresence>
+
+      {/* Modal Raiz: Editar Produto (sempre centralizado na tela, fora de scroll/motion) */}
+      {isAdminLoggedIn && editingProduct?.id && (
+        <div
+          style={{ zIndex: 99990 }}
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+          onClick={() => setEditingProduct(null)}
+        >
+          <div
+            className="bg-white rounded-[32px] p-6 sm:p-8 max-w-lg w-full shadow-2xl border border-stone-100 my-auto max-h-[92vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between mb-6">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-red-50 text-amarena-red flex items-center justify-center">
+                  <Edit size={20} />
+                </div>
+                <div>
+                  <h3 className="text-xl font-bold text-stone-800">Editar Produto</h3>
+                  <p className="text-xs text-stone-400">Altere nome, preço, foto ou disponibilidade</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingProduct(null)}
+                className="w-10 h-10 rounded-xl bg-stone-100 text-stone-500 hover:bg-stone-200 flex items-center justify-center cursor-pointer"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <form onSubmit={handleProductSubmit} className="space-y-4">
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-stone-400 uppercase tracking-widest ml-1">Nome do Produto</label>
+                <input
+                  type="text"
+                  value={editingProduct.name || ''}
+                  onChange={e => setEditingProduct(prev => ({ ...prev, name: e.target.value }))}
+                  className="w-full p-4 bg-stone-50 rounded-2xl outline-none focus:ring-2 focus:ring-primary/20 font-bold text-stone-800"
+                  required
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-stone-400 uppercase tracking-widest ml-1">Categoria</label>
+                  <select
+                    value={editingProduct.category || 'sorvete'}
+                    onChange={e => setEditingProduct(prev => ({ ...prev, category: e.target.value as Product['category'], subcategory: e.target.value === 'picole' ? 'frutas' : undefined }))}
+                    className="w-full p-4 bg-stone-50 rounded-2xl outline-none focus:ring-2 focus:ring-primary/20 font-semibold text-stone-800"
+                  >
+                    {productCategories.map(cat => (
+                      <option key={cat} value={cat}>
+                        {cat === 'acai' ? 'Açaí' :
+                         cat === 'picole' ? 'Picolé' :
+                         cat === 'promos' ? 'Promoções' :
+                         cat === 'sorvete' ? 'Sorvete' :
+                         cat === 'potes' ? 'Potes' :
+                         cat === 'milkshake' ? 'Milkshake' :
+                         cat === 'potePersonalizado' ? 'Monte seu Pote' :
+                         cat === 'addon' ? 'Adicional' :
+                         (cat as string).charAt(0).toUpperCase() + (cat as string).slice(1)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-stone-400 uppercase tracking-widest ml-1">Preço (R$)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={editingProduct.price !== undefined && !Number.isNaN(editingProduct.price) ? editingProduct.price : ''}
+                    onChange={e => setEditingProduct(prev => ({ ...prev, price: e.target.value === '' ? undefined : parseFloat(e.target.value) }))}
+                    className="w-full p-4 bg-stone-50 rounded-2xl outline-none focus:ring-2 focus:ring-primary/20 font-bold text-stone-800"
+                    required
+                  />
+                </div>
+              </div>
+
+              {editingProduct.category === 'picole' && (
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-stone-400 uppercase tracking-widest ml-1">Subcategoria de Picolé</label>
+                  <select
+                    value={editingProduct.subcategory || 'frutas'}
+                    onChange={e => setEditingProduct(prev => ({ ...prev, subcategory: e.target.value as Product['subcategory'] }))}
+                    className="w-full p-4 bg-stone-50 rounded-2xl outline-none focus:ring-2 focus:ring-primary/20 font-semibold text-stone-800"
+                  >
+                    {picoleSubcategories.map(sub => (
+                      <option key={sub.id} value={sub.id}>{sub.label}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-stone-400 uppercase tracking-widest ml-1">Imagem do Produto (Clique para trocar)</label>
+                <div className="relative group w-full h-36 rounded-2xl border-2 border-dashed border-stone-200 bg-stone-50 hover:bg-stone-100 flex flex-col items-center justify-center overflow-hidden">
+                  {editingProduct.image ? (
+                    <>
+                      <img src={editingProduct.image} className="absolute inset-0 w-full h-full object-cover opacity-50" referrerPolicy="no-referrer" />
+                      <span className="relative z-10 bg-white/90 px-3 py-1.5 rounded-xl text-xs font-bold text-stone-700 shadow-sm">Clique para trocar a imagem</span>
+                    </>
+                  ) : (
+                    <span className="text-xs font-bold text-stone-500">Clique para selecionar imagem</span>
+                  )}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="absolute inset-0 opacity-0 cursor-pointer"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) handleImageUpload(file);
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between p-4 bg-stone-50 rounded-2xl">
+                <span className="text-xs font-bold text-stone-700 uppercase">
+                  {(editingProduct.active ?? true) ? 'Produto Disponível' : 'Produto Indisponível (Oculto)'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setEditingProduct(prev => ({ ...prev, active: !(prev?.active ?? true) }))}
+                  className={`w-12 h-6 rounded-full transition-all relative cursor-pointer ${(editingProduct.active ?? true) ? 'bg-amarena-green' : 'bg-stone-300'}`}
+                >
+                  <div className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-all ${(editingProduct.active ?? true) ? 'left-7' : 'left-1'}`} />
+                </button>
+              </div>
+
+              <div className="flex gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingProduct(null)}
+                  className="flex-1 py-4 rounded-2xl bg-stone-100 text-stone-600 font-bold text-sm hover:bg-stone-200 transition-all cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <Button
+                  loading={loading}
+                  className="flex-1 py-4 text-base font-black tracking-wide shadow-lg shadow-amarena-red/20"
+                >
+                  Salvar Alterações
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Raiz: Confirmação de Exclusão (sempre centralizado na tela, fora de scroll/motion) */}
+      {productToDelete && (
+        <div
+          style={{ zIndex: 99995 }}
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => !isDeletingProduct && setProductToDelete(null)}
+        >
+          <div
+            className="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl border border-stone-100 space-y-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-2xl bg-red-50 text-red-500 flex items-center justify-center flex-shrink-0">
+                <Trash2 size={24} />
+              </div>
+              <div>
+                <h4 className="font-bold text-stone-800 text-lg">Excluir produto?</h4>
+                <p className="text-xs text-stone-500">Esta ação não pode ser desfeita.</p>
+              </div>
+            </div>
+            <div className="bg-stone-50 p-3.5 rounded-2xl border border-stone-100">
+              <p className="font-bold text-stone-800 text-sm">{productToDelete.name}</p>
+              <p className="text-xs text-stone-500 mt-0.5">R$ {Number(productToDelete.price || 0).toFixed(2)}</p>
+            </div>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                disabled={isDeletingProduct}
+                onClick={() => setProductToDelete(null)}
+                className="flex-1 py-3.5 rounded-2xl bg-stone-100 text-stone-600 font-bold text-sm hover:bg-stone-200 transition-all cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingProduct}
+                onClick={confirmDeleteProduct}
+                className="flex-1 py-3.5 rounded-2xl bg-red-500 text-white font-bold text-sm hover:bg-red-600 transition-all shadow-md shadow-red-500/20 cursor-pointer disabled:opacity-50"
+              >
+                {isDeletingProduct ? 'Excluindo...' : 'Sim, Excluir'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
