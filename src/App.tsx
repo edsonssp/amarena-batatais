@@ -672,6 +672,7 @@ type AppSettings = {
   milkshakeAddons?: string[];
   milkshakeDisabledSizes?: string[];
   deliveryFee?: number;
+  deliveryTime?: string;
   activePromotionTitle?: string;
   activePromotionBody?: string;
   activePromotionImage?: string;
@@ -1521,6 +1522,18 @@ export default function App() {
                       <p className="text-[10px] opacity-90 font-medium">Nosso horário de Delivery é todos os dias das 12:00 às 21:00.</p>
                     </div>
                  </div>
+              </div>
+            )}
+
+            {/* Delivery Time Pill - Home */}
+            {isStoreOpen && (
+              <div className="w-full px-5 max-w-3xl mb-3 flex justify-center">
+                <div className="inline-flex flex-wrap items-center justify-center gap-2 px-4 py-2 rounded-full bg-white border border-stone-100 shadow-sm text-xs font-bold text-stone-700">
+                  <span className="w-2 h-2 rounded-full bg-amarena-green animate-pulse" />
+                  <span>⏱️ Entrega estimada: <strong className="text-amarena-dark-red">{settings?.deliveryTime || '30 a 50 min'}</strong></span>
+                  <span className="text-stone-300">•</span>
+                  <span className="text-stone-500">Taxa R$ {Number(settings?.deliveryFee ?? 10).toFixed(2).replace('.', ',')}</span>
+                </div>
               </div>
             )}
 
@@ -3588,15 +3601,27 @@ export default function App() {
                             Enviar Promoção para Usuários
                            </button>
                         </div>
-                                                <h3 className="font-bold text-stone-800 mb-6 mt-8">Taxa de Entrega</h3>
-                        <div className="space-y-1">
-                          <label className="text-[10px] font-bold text-stone-400 uppercase tracking-widest">Valor da Taxa de Entrega</label>
-                          <input 
-                            type="number"
-                            className="w-full p-3 bg-stone-50 rounded-xl outline-none"
-                            value={settings?.deliveryFee || ''}
-                            onChange={e => setSettings({...settings, deliveryFee: parseFloat(e.target.value)})}
-                          />
+                                                <h3 className="font-bold text-stone-800 mb-6 mt-8">Entrega (Taxa e Tempo Estimado)</h3>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          <div className="space-y-1">
+                            <label className="text-[10px] font-bold text-stone-400 uppercase tracking-widest">Valor da Taxa de Entrega (R$)</label>
+                            <input 
+                              type="number"
+                              className="w-full p-3 bg-stone-50 rounded-xl outline-none"
+                              value={settings?.deliveryFee || ''}
+                              onChange={e => setSettings({...settings, deliveryFee: parseFloat(e.target.value)})}
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <label className="text-[10px] font-bold text-stone-400 uppercase tracking-widest">Tempo Estimado de Entrega</label>
+                            <input 
+                              type="text"
+                              placeholder="Ex: 30 a 50 min"
+                              className="w-full p-3 bg-stone-50 rounded-xl outline-none font-semibold text-stone-800"
+                              value={settings?.deliveryTime ?? '30 a 50 min'}
+                              onChange={e => setSettings({...settings, deliveryTime: e.target.value})}
+                            />
+                          </div>
                         </div>
                         <div className="space-y-6 mt-8">
                           {(['acai', 'milkshake'] as const).map(cat => (
@@ -4188,6 +4213,12 @@ export default function App() {
                 <div className="flex justify-between items-center py-2">
                  <span className="text-stone-500 font-medium">Taxa de Entrega</span>
                  <span className="font-bold text-stone-800">R$ {deliveryFee.toFixed(2)}</span>
+                </div>
+              )}
+              {deliveryType === 'delivery' && (
+                <div className="flex justify-between items-center py-2">
+                 <span className="text-stone-500 font-medium">⏱️ Previsão de Entrega</span>
+                 <span className="font-bold text-amarena-dark-red">{settings?.deliveryTime || '30 a 50 min'}</span>
                 </div>
               )}
               <div className="mt-4 pt-4 border-t-2 border-stone-100 flex justify-between items-center">

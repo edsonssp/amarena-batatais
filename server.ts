@@ -1114,7 +1114,7 @@ ${paidAddonsCatalog || addons}
 ${milkshakeCatalog || '- Consulte no cardápio digital'}
 
 🍫 ADICIONAIS: ${addons}.
-🛵 TAXA DE ENTREGA (DELIVERY): R$ ${dFee},00.
+🛵 TAXA DE ENTREGA (DELIVERY): R$ ${dFee},00 | ⏱️ TEMPO ESTIMADO DE ENTREGA HOJE: ${(settings.deliveryTime && String(settings.deliveryTime).trim()) || "30 a 50 min"} (informe sempre este tempo atualizado quando o cliente perguntar quanto tempo demora ou ao fechar delivery).
 🎯 PROMOÇÃO / DESTAQUE: ${promo}
 ${outOfStockBlock}
 SABORES E PRODUTOS DISPONÍVEIS:
