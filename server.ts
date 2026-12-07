@@ -366,14 +366,15 @@ async function sendNotificationToPhone(phone: string, title: string, body: strin
       }
 
       const db = await getDb();
+      const { items, total, deliveryFee, paymentMethod, clientInfo, source } = req.body;
       const sDocOrder: any = await db.collection("settings").findOne({ _id: new ObjectId("000000000000000000000001") });
-      if (sDocOrder?.isKitchenPaused === true) {
+      const hasKitchenPrepItem = Array.isArray(items) && items.some((it: any) => /a[cç]a[ií]|milk\s*shake|sundae/i.test(String(it?.name || "")));
+      if (sDocOrder?.isKitchenPaused === true && hasKitchenPrepItem) {
         return res.status(400).json({
-          error: "Cozinha pausada",
-          message: "Estamos com alta demanda na cozinha no momento! Novos pedidos estão pausados temporariamente. Tente novamente em alguns minutinhos."
+          error: "Cozinha pausada para Açaí e Milkshake",
+          message: "Estamos com alta demanda na cozinha! Açaí e Milkshake estão pausados por alguns minutinhos. Sorvetes, Picolés e Monte seu Pote seguem liberados normalmente!"
         });
       }
-      const { items, total, deliveryFee, paymentMethod, clientInfo, source } = req.body;
       const orderDoc = {
         items: items || [],
         total: Number(total) || 0,
@@ -510,10 +511,17 @@ async function sendNotificationToPhone(phone: string, title: string, body: strin
       const isDelivery = String(parsed?.deliveryType || "delivery").toLowerCase() !== "pickup";
       const isTest = process.env.WHATSAPP_TEST_MODE === "true";
 
-      // Trava de segurança: se a cozinha estiver pausada por sobrecarga, NUNCA grava pedido (mesmo em modo teste)
+      // Trava de segurança: se a cozinha estiver pausada por sobrecarga, bloqueia APENAS Açaí e Milkshake (Sorvetes, Picolés e Potes continuam liberados!)
       if (ctx.settings?.isKitchenPaused === true) {
-        console.log("[Amarena-WhatsApp-Order] Bloqueado: cozinha pausada por alta demanda.");
-        return null;
+        const hasPrep = Array.isArray(parsed?.items) && parsed.items.some((it: any) => {
+          const t = String(it?.type || "").toLowerCase();
+          const n = String(it?.name || "");
+          return t === "acai" || t === "milkshake" || /a[cç]a[ií]|milk\s*shake|sundae/i.test(n);
+        });
+        if (hasPrep) {
+          console.log("[Amarena-WhatsApp-Order] Bloqueado: cozinha pausada para Açaí e Milkshake.");
+          return null;
+        }
       }
 
       // Trava de segurança: em produção, NUNCA grava pedido com loja fechada
@@ -1050,13 +1058,14 @@ async function sendNotificationToPhone(phone: string, title: string, body: strin
         const isManualOpen = settings.isStoreOpen !== false;
         const isKitchenPausedNow = settings.isKitchenPaused === true;
         const isTestMode = process.env.WHATSAPP_TEST_MODE === "true";
-        isBalcaoOpenNow = !isKitchenPausedNow && (isTestMode ? isManualOpen : (isManualOpen && brHour >= 12 && brHour < 22));
-        isDeliveryOpenNow = !isKitchenPausedNow && (isTestMode ? isManualOpen : (isManualOpen && brHour >= 12 && brHour < 21));
-        const statusAgoraStr = isKitchenPausedNow
-          ? "COZINHA TEMPORARIAMENTE PAUSADA POR ALTA DEMANDA (sobrecarga de pedidos)! Informe com simpatia que estamos com muitos pedidos agora e pausamos novos pedidos por alguns minutinhos para garantir a qualidade; peça para o cliente aguardar um pouquinho e chamar novamente em breve! NUNCA confirme envio imediato nem gere pedido agora!"
-          : isBalcaoOpenNow
+        isBalcaoOpenNow = isTestMode ? isManualOpen : (isManualOpen && brHour >= 12 && brHour < 22);
+        isDeliveryOpenNow = isTestMode ? isManualOpen : (isManualOpen && brHour >= 12 && brHour < 21);
+        const kitchenPauseNote = isKitchenPausedNow
+          ? " | ⚠️ ATENÇÃO COZINHA CHEIA: AÇAÍ E MILKSHAKE ESTÃO PAUSADOS TEMPORARIAMENTE! NUNCA aceite nem gere pedido de Açaí ou Milkshake agora — avise com simpatia que pausamos Açaí/Milkshake por alguns minutinhos por alta demanda, mas que SORVETES (potes 1,5L), PICOLÉS e POTES MONTADOS (1L, 1,5L e 2L) continuam LIBERADOS saindo rapidinho!"
+          : "";
+        const statusAgoraStr = (isBalcaoOpenNow
           ? (isDeliveryOpenNow ? "LOJA E DELIVERY ABERTOS AGORA (Delivery até 21h, Balcão até 22h)" : "BALCÃO ABERTO até 22h (Delivery já encerrou às 21h)")
-          : "FECHADA NO MOMENTO (abrimos todos os dias às 12h! NUNCA diga que pode entregar agora nem prometa entrega imediata; diga com simpatia que abrimos às 12h e que pode deixar o pedido anotado na fila para confirmarmos às 12h!)";
+          : "FECHADA NO MOMENTO (abrimos todos os dias às 12h! NUNCA diga que pode entregar agora nem prometa entrega imediata; diga com simpatia que abrimos às 12h e que pode deixar o pedido anotado na fila para confirmarmos às 12h!)") + kitchenPauseNote;
 
         // Se cliente demonstrou interesse antes das 12h, entra na fila de retorno automático às 12:00
         if (brHour < 12 && dbInstance && /(pedir|quero|a[cç]a[ií]|pote|milk|picol[eé]|entrega|delivery|retirar|sabor|pre[cç]o|valor|card[aá]pio)/i.test(customerText || "")) {

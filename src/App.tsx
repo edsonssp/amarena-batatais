@@ -966,9 +966,15 @@ export default function App() {
 
   const isStoreOpen = isStoreOpenNow();
 
+  const isKitchenPrepItem = (name: string) => /a[cç]a[ií]|milk\s*shake|sundae/i.test(String(name || ''));
+
   const addToCart = (item: { name: string, price: number, quantity: number }) => {
     if (!isStoreOpen) {
       alert("Desculpe, o delivery está fechado no momento. Nosso horário de funcionamento é das 12h às 21h.");
+      return;
+    }
+    if (settings?.isKitchenPaused && isKitchenPrepItem(item.name)) {
+      alert("Açaí e Milkshake estão pausados por alguns minutinhos por alta demanda na cozinha! Sorvetes, Picolés e Monte seu Pote estão liberados normalmente.");
       return;
     }
     setCart(prev => [...prev, item]);
@@ -1540,8 +1546,8 @@ export default function App() {
                 <div className="bg-amber-500 text-white p-4 rounded-2xl shadow-xl flex items-center gap-3">
                   <span className="text-2xl">⏳</span>
                   <div>
-                    <p className="font-black text-sm uppercase tracking-wide leading-tight">Alta demanda na cozinha — Pedidos pausados</p>
-                    <p className="text-xs opacity-95 font-medium">Pausamos novos pedidos por alguns minutinhos para garantir a qualidade. Voltamos já!</p>
+                    <p className="font-black text-sm uppercase tracking-wide leading-tight">Açaí e Milkshake pausados (alta demanda)</p>
+                    <p className="text-xs opacity-95 font-medium">Sorvetes, Picolés e Monte seu Pote continuam liberados normalmente! 🍦</p>
                   </div>
                 </div>
               </div>
@@ -1654,11 +1660,13 @@ export default function App() {
                 animate="show"
                 className="grid grid-cols-2 gap-3 w-full px-5 max-w-3xl"
               >
-                {menuItems.map((item) => (
+                {menuItems.map((item) => {
+                  const isPausedTile = settings?.isKitchenPaused === true && (item.id === 'acai' || item.id === 'milkshake');
+                  return (
                   <motion.button
                     variants={itemVariants}
                     key={item.id}
-                    whileHover={{ 
+                    whileHover={isPausedTile ? {} : { 
                       scale: 1.05, 
                       y: -4,
                       boxShadow: "0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05)" 
@@ -1669,16 +1677,26 @@ export default function App() {
                         window.open('https://wa.me/5535998471089?text=Ol%C3%A1%21+Vim+pelo+aplicativo+e+gostaria+de+atendimento.', '_blank');
                         return;
                       }
+                      if (isPausedTile) {
+                        showToast('Açaí e Milkshake pausados por alta demanda! Sorvetes, Picolés e Monte seu Pote estão liberados.');
+                        return;
+                      }
                       setCurrentScreen(item.id as typeof currentScreen);
                     }}
-                    className={`${item.color} p-3 rounded-[20px] shadow-sm flex flex-col items-center justify-center gap-1 text-white transition-all`}
+                    className={`${item.color} relative p-3 rounded-[20px] shadow-sm flex flex-col items-center justify-center gap-1 text-white transition-all ${isPausedTile ? 'opacity-55 grayscale-[30%]' : ''}`}
                   >
+                    {isPausedTile && (
+                      <span className="absolute top-1.5 right-1.5 px-2 py-0.5 rounded-full bg-amber-400 text-amber-950 text-[9px] font-black uppercase tracking-wider shadow">
+                        ⏸️ Pausado
+                      </span>
+                    )}
                     <div className="bg-white/20 p-2 rounded-xl">
                       {React.cloneElement(item.icon as React.ReactElement, { size: 20 })}
                     </div>
                     <span className="font-bold text-[11px] tracking-tight text-center">{item.label}</span>
                   </motion.button>
-                ))}
+                  );
+                })}
               </motion.div>
             )}
 
@@ -2848,8 +2866,8 @@ export default function App() {
                                   saveQuickSettings(
                                     { isKitchenPaused: !isKitchenPaused },
                                     !isKitchenPaused
-                                      ? 'Cozinha pausada! Novos pedidos (App e WhatsApp IA) bloqueados temporariamente.'
-                                      : 'Cozinha retomada! Novos pedidos liberados normalmente.'
+                                      ? 'Açaí e Milkshake pausados! Sorvetes, Picolés e Monte seu Pote continuam liberados.'
+                                      : 'Cozinha retomada! Açaí e Milkshake liberados novamente.'
                                   )
                                 }
                                 className={`px-6 py-4 rounded-2xl font-black text-sm uppercase tracking-wide flex items-center justify-center gap-2.5 transition-all cursor-pointer shadow-md ${
@@ -2858,12 +2876,12 @@ export default function App() {
                                     : 'bg-amber-500 text-white hover:bg-amber-600'
                                 }`}
                               >
-                                {isKitchenPaused ? '▶️ RETOMAR NOVOS PEDIDOS' : '⏸️ PAUSAR PEDIDOS (COZINHA CHEIA)'}
+                                {isKitchenPaused ? '▶️ RETOMAR AÇAÍ E MILKSHAKE' : '⏸️ PAUSAR AÇAÍ E MILKSHAKE (COZINHA)'}
                               </button>
                               <span className="text-[11px] font-semibold text-stone-500 text-center lg:text-right">
                                 {isKitchenPaused
-                                  ? 'App e WhatsApp IA estão avisando alta demanda e segurando novos pedidos.'
-                                  : 'Pausa temporária sem fechar a loja (bloqueia App e WhatsApp IA).'}
+                                  ? 'Açaí e Milkshake pausados no App e WhatsApp IA. Sorvetes, Picolés e Monte seu Pote seguem vendendo!'
+                                  : 'Pausa só Açaí e Milkshake — mantém Sorvetes, Picolés e Monte seu Pote liberados!'}
                               </span>
                             </div>
                           </div>
@@ -4224,8 +4242,8 @@ export default function App() {
               setLoading(false);
               return;
             }
-            if (settings?.isKitchenPaused) {
-              alert("Estamos com alta demanda na cozinha no momento! Novos pedidos estão pausados por alguns minutinhos. Tente novamente em breve.");
+            if (settings?.isKitchenPaused && cart.some(i => isKitchenPrepItem(i.name))) {
+              alert("Açaí e Milkshake estão pausados por alguns minutinhos por alta demanda na cozinha! Remova-os para fechar apenas Sorvetes, Picolés ou Potes, ou aguarde um pouquinho.");
               setLoading(false);
               return;
             }
