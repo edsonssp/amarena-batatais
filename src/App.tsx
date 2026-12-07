@@ -814,8 +814,12 @@ export default function App() {
   const [paymentMethod, setPaymentMethod] = useState<'card_delivery' | 'pix' | 'cash' | null>('card_delivery');
   const [pixCopied, setPixCopied] = useState(false);
   const [changeFor, setChangeFor] = useState('');
+  const [isTestMode, setIsTestMode] = useState(false);
 
   useEffect(() => {
+    axios.get('/api/health').then(r => {
+      if (r.data?.testMode === true) setIsTestMode(true);
+    }).catch(() => {});
     // Direct routing for admin & standalone WhatsApp Chat window
     if (window.location.pathname === '/whatsapp' || window.location.hash === '#whatsapp') {
       setCurrentScreen('admin');
@@ -937,6 +941,10 @@ export default function App() {
 
   const isStoreOpenNow = () => {
     try {
+      // No modo teste (localhost:3001 / Render), permite testar pedidos 24h respeitando apenas o botão LOJA ABERTA/FECHADA
+      if (isTestMode) {
+        return settings?.isStoreOpen ?? true;
+      }
       const now = new Date();
       // Horário oficial de Brasília (UTC-3, sem horário de verão)
       const brHour = (now.getUTCHours() - 3 + 24) % 24;
