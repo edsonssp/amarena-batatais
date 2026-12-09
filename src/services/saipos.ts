@@ -88,20 +88,31 @@ export async function sendOrderToSaipos(orderData: any) {
 
     const token = await getSaiposToken();
 
+    const rawPhone = String(orderData.clientInfo?.phone || "").replace(/\D/g, "");
+    const cleanPhone = (rawPhone.length >= 12 && rawPhone.startsWith("55")) ? rawPhone.slice(2) : rawPhone;
+    const isCash = /dinheiro|cash/i.test(String(orderData.paymentMethod || ""));
+    const changeVal = isCash ? Number(orderData.changeFor || 0) : 0;
+    const payObs = isCash
+      ? (changeVal > 0 ? `DINHEIRO (TROCO P/ R$ ${changeVal.toFixed(2).replace(".", ",")})` : "DINHEIRO")
+      : "LEVAR MAQUININHA";
+    const deliveryObs = isDelivery ? "Entrega feita pela AMARENA-PASSOS" : "Retirada na AMARENA-PASSOS";
+    const originObs = orderData.source === "whatsapp_ia" ? "Agente WhatsApp IA" : "App Amarena";
+    const builtNotes = [payObs, deliveryObs, originObs].join(" | ");
+
     // Mapeamento baseado na documentação oficial da Saipos
     const saiposPayload = {
       order_id: orderData.id || orderData._id?.toString(),
       display_id: orderData.id ? orderData.id.toString().substring(0, 5) : orderData._id?.toString().substring(0, 5),
       cod_store: cfg.storeId,
       created_at: new Date().toISOString(),
-      notes: orderData.notes || "",
+      notes: builtNotes,
       total_amount: orderData.total,
       total_discount: 0,
       total_increase: 0,
       customer: {
-        id: "-1", // -1 para cliente não identificado/sem cadastro prévio
+        id: cleanPhone || "-1",
         name: orderData.clientInfo?.name || "Cliente sem nome",
-        phone: orderData.clientInfo?.phone || "00000000000",
+        phone: cleanPhone || "00000000000",
       },
       order_method: {
         mode: isDelivery ? "DELIVERY" : "TAKEOUT",
@@ -132,11 +143,11 @@ export async function sendOrderToSaipos(orderData: any) {
       })),
       payment_types: [
         {
-          code: orderData.paymentMethod === "Dinheiro" ? "DIN" : "CRE",
+          code: isCash ? "DIN" : "CRE",
           type: "OFFLINE",
           amount: orderData.total,
-          change_for: orderData.changeFor || 0,
-          complement: orderData.paymentMethod === "Dinheiro" ? "DINHEIRO" : "LEVAR MAQUININHA"
+          change_for: changeVal,
+          complement: ""
         }
       ]
     };

@@ -136,15 +136,19 @@ async function startServer() {
     "https://amarenapassos.com.br",
     "https://www.amarenapassos.com.br",
     "https://chat.amarenapassos.com.br",
-    "https://teste.amarenapassos.com.br",
-    "https://amarena-batatais.onrender.com",
     "capacitor://localhost",
     "http://localhost",
     "https://localhost",
     "http://localhost:3000",
-    "http://localhost:3001",
-    "http://127.0.0.1:3001",
-    "http://localhost:5173"
+    "http://localhost:5173",
+    ...(process.env.WHATSAPP_TEST_MODE === "true"
+      ? [
+          "https://teste.amarenapassos.com.br",
+          "https://amarena-batatais.onrender.com",
+          "http://localhost:3001",
+          "http://127.0.0.1:3001",
+        ]
+      : [])
   ]);
   app.use(cors({
     origin: (origin, cb) => {
@@ -190,15 +194,20 @@ async function startServer() {
     try {
       if (database) {
         await database.command({ ping: 1 });
+        const isTestEnv = process.env.WHATSAPP_TEST_MODE === "true";
         return res.json({
           status: "ok",
           database: "connected",
-          db: DB_NAME,
           mode: process.env.NODE_ENV || "development",
-          saiposDryRun: process.env.SAIPOS_DRY_RUN === "true",
-          saiposStoreId: process.env.SAIPOS_STORE_ID || "94754",
-          saiposBaseUrl: process.env.SAIPOS_BASE_URL || "https://order-api.saipos.com",
-          testMode: process.env.WHATSAPP_TEST_MODE === "true"
+          testMode: isTestEnv,
+          ...(isTestEnv
+            ? {
+                db: DB_NAME,
+                saiposDryRun: process.env.SAIPOS_DRY_RUN === "true",
+                saiposStoreId: process.env.SAIPOS_STORE_ID || "",
+                saiposBaseUrl: process.env.SAIPOS_BASE_URL || "https://order-api.saipos.com",
+              }
+            : {})
         });
       }
       res.json({ status: "ok", database: "not_connected_yet", mode: process.env.NODE_ENV || "development" });
